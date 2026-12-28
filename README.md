@@ -106,4 +106,4 @@ src-tauri/            shell desktop (Rust)
 
 ## Lisensi
 
-Proprietary. Kode dipublikasikan untuk dilihat; penggunaan ulang kode dan aset memerlukan izin pemilik.
+[MIT](LICENSE). Bebas dipakai, diubah, dan disebarkan selama pemberitahuan hak cipta disertakan.

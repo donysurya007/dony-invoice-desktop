@@ -3,6 +3,7 @@ name = "dony_invoice"
 version = "1.0.0"
 description = "Dony Invoice Desktop"
 authors = ["Dony Surya"]
+license = "MIT"
 edition = "2021"
 
 [lib]
