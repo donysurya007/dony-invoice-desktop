@@ -4,6 +4,10 @@
 
 **Penawaran, invoice, dan kwitansi untuk freelancer, tersimpan di komputer sendiri.**
 
+### [⬇ Unduh untuk Windows](https://github.com/donysurya007/dony-invoice-desktop/releases/latest)
+
+Pilih file `-setup.exe`. Jika Windows SmartScreen menampilkan peringatan, klik **More info**, lalu **Run anyway**.
+
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 ![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -66,7 +70,9 @@ flowchart LR
 - **Backup dan pulihkan** seluruh data dalam satu file.
 - **Pintasan:** `Ctrl+N` invoice baru, `Ctrl+S` simpan.
 
-## Menjalankan
+## Menjalankan dari kode sumber
+
+Bagian ini untuk pengembang. Untuk memakai aplikasinya saja, cukup [unduh installer](https://github.com/donysurya007/dony-invoice-desktop/releases/latest).
 
 Yang dibutuhkan: [Node.js](https://nodejs.org), [Rust](https://rustup.rs), dan [prasyarat Tauri](https://tauri.app/start/prerequisites/) untuk sistem operasi Anda (di Windows: Microsoft C++ Build Tools).
 
