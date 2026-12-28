@@ -1,213 +1,109 @@
+<div align="center">
+
 # Dony Invoice Desktop
 
-Dony Invoice Desktop adalah aplikasi desktop untuk membuat dan mengelola dokumen bisnis secara lokal, meliputi penawaran, invoice, dan kwitansi. Aplikasi ini dibuat dengan Tauri, SvelteKit, TypeScript, dan SQLite agar ringan, cepat, dan dapat digunakan tanpa koneksi internet.
+**Penawaran, invoice, dan kwitansi untuk freelancer, tersimpan di komputer sendiri.**
 
-## Fitur Utama
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-lokal-003B57?logo=sqlite&logoColor=white)
 
-- Dashboard ringkasan dokumen
-- Manajemen klien
-- Pembuatan penawaran
-- Pembuatan invoice
-- Pembuatan kwitansi
-- Nomor dokumen otomatis
-- Preview dokumen ukuran A4
-- Export PDF multi-halaman
-- Print multi-halaman
-- Rich text untuk catatan item
-- Perhitungan subtotal, pajak, dan total otomatis
-- Terbilang rupiah otomatis
-- Pengaturan data perusahaan
-- Pengaturan rekening bank
-- Pengaturan catatan default per jenis dokumen
-- Pengaturan warna penawaran, invoice, dan kwitansi
-- Riwayat dokumen tersimpan
-- Database SQLite lokal
+<img src="docs/screenshots/beranda.png" alt="Beranda: tagihan berulang dan invoice yang belum dibayar" width="900">
 
-## Jenis Dokumen
+</div>
 
-| Jenis Dokumen | Format Nomor | Keterangan |
+Aplikasi desktop untuk menagih klien tanpa spreadsheet dan tanpa layanan online. Data disimpan di database SQLite lokal, jadi dokumen bisa dibuat, dicetak, dan diekspor tanpa koneksi internet.
+
+*Semua nama, rekening, dan nominal pada tangkapan layar adalah data contoh.*
+
+## Alur dokumen
+
+```mermaid
+flowchart LR
+    A["Penawaran (opsional)"] --> B["Invoice"] --> C["Kwitansi"]
+```
+
+- Klien minta invoice? Buat langsung, tanpa penawaran.
+- Tahap berikutnya dibuat sekali klik, isinya tersalin dari tahap sebelumnya.
+- Menyimpan kwitansi menandai invoicenya lunas.
+- Salah pilih jenis? Penawaran dan invoice bisa saling diubah.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/editor-penawaran.png" alt="Editor penawaran dengan preview di sampingnya"></td>
+    <td width="50%"><img src="docs/screenshots/editor-kwitansi.png" alt="Editor kwitansi yang terhubung ke penawaran dan invoice"></td>
+  </tr>
+  <tr>
+    <td align="center">Form dan preview berdampingan</td>
+    <td align="center">Kwitansi terhubung ke invoice asalnya</td>
+  </tr>
+</table>
+
+## Dua template dokumen
+
+| Template | Cocok untuk | Isi |
 | --- | --- | --- |
-| Penawaran | `PNW-001-DI-2026` | Dokumen penawaran pekerjaan atau layanan |
-| Invoice | `INV-001-DI-2026` | Dokumen tagihan resmi |
-| Kwitansi | `KWT-001-DI-2026` | Dokumen bukti pembayaran |
+| **Klasik** | Pekerjaan lokal | Terbilang otomatis, rincian lingkup pekerjaan, tanda tangan, warna per jenis dokumen |
+| **Profesional** | Pekerjaan per proyek, termasuk klien luar negeri | Kode dan nama proyek, IDR/AUD/USD, transfer bank dengan SWIFT atau PayPal |
 
-## Teknologi
+<div align="center">
+  <img src="docs/screenshots/template-profesional.png" alt="Template Profesional berbahasa Inggris dengan mata uang AUD dan pembayaran PayPal" width="900">
+</div>
 
-- Tauri 2
-- SvelteKit 2
-- Svelte 5
-- TypeScript
-- SQLite
-- Tauri SQL Plugin
-- pdf-lib
-- Vite
+## Fitur
 
-## Persyaratan Sistem
+- **Tagihan berulang** mingguan atau bulanan untuk retainer dan maintenance. Aplikasi mengingatkan saat jatuh waktunya, dan invoice dibuat hanya setelah Anda klik.
+- **Beranda** berisi invoice yang belum dibayar dan totalnya per mata uang.
+- **Dokumen** dalam satu daftar, dengan pencarian, filter jenis, dan tombol salin.
+- **Klien tersimpan**, lengkap dengan tombol buat invoice per klien.
+- **Export PDF dan Print** ukuran A4, otomatis berlanjut ke halaman berikutnya.
+- **Dua bahasa** (Indonesia dan Inggris), untuk aplikasi maupun dokumen.
+- **Nomor otomatis**, misalnya `INV-001-DI-2026` (Klasik) atau `INV-DEMO-20261228-001` (Profesional).
+- **Pintasan:** `Ctrl+N` invoice baru, `Ctrl+S` simpan.
 
-Sebelum menjalankan aplikasi, pastikan sudah tersedia:
+## Menjalankan
 
-- Node.js
-- npm
-- Rust
-- Tauri prerequisites sesuai sistem operasi yang digunakan
-
-Untuk Windows, pastikan juga environment Rust dan Microsoft Visual Studio Build Tools sudah siap agar proses build Tauri dapat berjalan.
-
-## Instalasi
-
-Clone repository:
+Yang dibutuhkan: [Node.js](https://nodejs.org), [Rust](https://rustup.rs), dan [prasyarat Tauri](https://tauri.app/start/prerequisites/) untuk sistem operasi Anda (di Windows: Microsoft C++ Build Tools).
 
 ```bash
-git clone https://github.com/username/dony-invoice-desktop.git
+git clone https://github.com/donysurya007/dony-invoice-desktop.git
 cd dony-invoice-desktop
-```
-
-Install dependency:
-
-```bash
 npm install
-```
-
-Jalankan aplikasi dalam mode development:
-
-```bash
 npm run tauri dev
 ```
 
-## Validasi Project
+> [!IMPORTANT]
+> Data usaha, rekening, dan PayPal bawaan masih kosong. Isi semuanya di menu **Pengaturan** sebelum membuat dokumen pertama.
 
-Cek TypeScript dan Svelte:
-
-```bash
-npm run check
-```
-
-Build frontend:
-
-```bash
-npm run build
-```
-
-## Build Aplikasi Desktop
-
-Build installer desktop:
-
-```bash
-npm run tauri build
-```
-
-Hasil build tersedia di folder:
-
-```txt
-src-tauri/target/release/bundle
-```
-
-## Struktur Project
-
-```txt
-dony-invoice-desktop/
-├── src/
-│   ├── lib/
-│   │   ├── components/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   ├── constants.ts
-│   │   ├── document-config.ts
-│   │   └── types.ts
-│   ├── routes/
-│   ├── app.css
-│   └── app.html
-├── src-tauri/
-│   ├── capabilities/
-│   ├── icons/
-│   ├── src/
-│   ├── Cargo.toml
-│   └── tauri.conf.json
-├── package.json
-├── svelte.config.js
-├── tsconfig.json
-└── vite.config.ts
-```
-
-## Modul Aplikasi
-
-### Dashboard
-
-Menampilkan ringkasan jumlah penawaran, invoice, kwitansi, total dokumen, total nominal, dan dokumen terbaru.
-
-### Klien
-
-Digunakan untuk menyimpan data klien agar dapat dipilih langsung saat membuat dokumen. Data klien tidak menampilkan ID pada UI.
-
-### Penawaran
-
-Digunakan untuk membuat dokumen penawaran dengan item pekerjaan, qty, harga satuan, catatan item, pajak, total, dan masa berlaku.
-
-### Invoice
-
-Digunakan untuk membuat dokumen tagihan resmi dengan tanggal jatuh tempo, metode bayar, item tagihan, pajak, total, dan catatan invoice.
-
-### Kwitansi
-
-Digunakan untuk membuat dokumen bukti pembayaran dengan detail penerima pembayaran, item pembayaran, total, dan catatan kwitansi.
-
-### Riwayat
-
-Menampilkan seluruh dokumen yang pernah dibuat. Dokumen dapat dibuka kembali, diubah statusnya, atau dihapus.
-
-### Pengaturan
-
-Digunakan untuk mengatur data perusahaan, rekening bank, tanda tangan, catatan default, dan warna dokumen.
-
-## Export PDF dan Print
-
-Aplikasi mendukung layout dokumen A4 dengan pagination otomatis. Jika item atau catatan terlalu panjang, dokumen akan dilanjutkan ke halaman berikutnya tanpa memotong baris tabel di tengah.
-
-Bagian total, terbilang, bank account, tanda tangan, catatan, dan footer akan ditempatkan setelah seluruh item selesai agar tampilan tetap rapi dan profesional.
-
-## Penyimpanan Data
-
-Data aplikasi disimpan secara lokal menggunakan SQLite pada database `dony_invoice.db`. Aplikasi tidak membutuhkan server eksternal untuk membuat, menyimpan, mencetak, atau mengekspor dokumen.
-
-Jika sebelumnya aplikasi pernah memakai database lama `nadhi_invoice.db`, data pengaturan, klien, penawaran, invoice, dan kwitansi akan dimigrasikan otomatis ke `dony_invoice.db` saat aplikasi dijalankan.
-
-## Script NPM
-
-| Script | Fungsi |
+| Perintah | Fungsi |
 | --- | --- |
-| `npm run dev` | Menjalankan Vite development server |
-| `npm run check` | Mengecek Svelte dan TypeScript |
-| `npm run build` | Build frontend |
-| `npm run preview` | Preview hasil build frontend |
-| `npm run tauri dev` | Menjalankan aplikasi desktop mode development |
-| `npm run tauri build` | Build aplikasi desktop |
+| `npm run tauri dev` | Menjalankan aplikasi desktop mode pengembangan |
+| `npm run tauri build` | Membuat installer di `src-tauri/target/release/bundle` |
+| `npm run check` | Memeriksa Svelte dan TypeScript |
 
-## Push ke GitHub
+## Data dan backup
 
-Jalankan dari folder project:
+Data ada di `dony_invoice.db` di folder data aplikasi. Di Windows: `%APPDATA%\id.ezcode.dony-invoice\`.
 
-```bash
-git init
-git add .
-git commit -m "Initial commit"
-git branch -M main
-git remote add origin https://github.com/username/dony-invoice-desktop.git
-git push -u origin main
-```
+Untuk backup, tutup aplikasi lebih dulu, lalu salin `dony_invoice.db` beserta file `-wal` dan `-shm` bila ada.
 
-Ganti `username` dan `dony-invoice-desktop` sesuai akun serta nama repository GitHub.
+Data dari database versi lama (`nadhi_invoice.db`) dipindahkan otomatis saat aplikasi dijalankan.
 
-## File yang Tidak Perlu Dipush
-
-Pastikan folder berikut tidak masuk repository:
+## Struktur proyek
 
 ```txt
-node_modules/
-build/
-.svelte-kit/
-src-tauri/target/
+src/
+├── lib/
+│   ├── components/   form, preview, daftar dokumen, pengaturan
+│   ├── services/     database SQLite dan export PDF
+│   └── utils/        alur dokumen, tagihan berulang, layout halaman
+├── routes/           halaman utama
+├── app.css           tampilan aplikasi
+└── document.css      tampilan kertas dokumen
+src-tauri/            shell desktop (Rust)
 ```
 
 ## Lisensi
 
-Proprietary. Seluruh kode dan aset digunakan untuk kebutuhan internal pemilik aplikasi.
+Proprietary. Kode dipublikasikan untuk dilihat; penggunaan ulang kode dan aset memerlukan izin pemilik.
