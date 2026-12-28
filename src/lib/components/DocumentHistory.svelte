@@ -47,7 +47,7 @@
         <p>{needle ? (isEnglish ? 'Try another number or client name.' : 'Coba nomor atau nama klien lain.') : isEnglish ? 'Saved documents appear here.' : 'Dokumen yang disimpan tampil di sini.'}</p>
       </div>
     {:else}
-      <DocumentTable {rows} {documents} {language} manage on:open on:paid on:next on:duplicate on:delete />
+      <DocumentTable {rows} {documents} {language} manage on:open on:paid on:next on:duplicate on:delete on:send />
     {/if}
   </section>
 </div>

@@ -4,10 +4,13 @@
   import ClientManager from '$lib/components/ClientManager.svelte';
   import CompanySettings from '$lib/components/CompanySettings.svelte';
   import Dashboard from '$lib/components/Dashboard.svelte';
+  import DataTools from '$lib/components/DataTools.svelte';
   import DocumentForm from '$lib/components/DocumentForm.svelte';
   import DocumentHistory from '$lib/components/DocumentHistory.svelte';
   import DocumentPreview from '$lib/components/DocumentPreview.svelte';
+  import DocumentRecords from '$lib/components/DocumentRecords.svelte';
   import ModernInvoicePreview from '$lib/components/ModernInvoicePreview.svelte';
+  import SendDialog from '$lib/components/SendDialog.svelte';
   import Toast from '$lib/components/Toast.svelte';
   import { createDraft, defaultCompanySettings } from '$lib/constants';
   import { getStatusClass, getStatusLabel } from '$lib/document-config';
@@ -15,9 +18,10 @@
   import { deleteClient, deleteDocument, getNextDocumentNumber, getNextProjectNumber, initDatabase, loadClients, loadCompanySettings, loadDocuments, saveCompanySettings, upsertClient, upsertDocument } from '$lib/services/db';
   import { exportDocumentPdf } from '$lib/services/pdf';
   import type { ClientDraft, ClientRecord, CompanySettings as CompanySettingsType, DocumentDraft, DocumentLanguage, DocumentRecord, DocumentStatus, DocumentType, ToastMessage } from '$lib/types';
+  import { share, type ShareChannel, type ShareMessage } from '$lib/utils/share';
   import { deriveDocument, findChild, getChain } from '$lib/utils/flow';
-  import { addDays } from '$lib/utils/format';
-  import type { RecurringSeries } from '$lib/utils/recurring';
+  import { addDays, toDateInputValue } from '$lib/utils/format';
+  import { getRecurringSeries, type RecurringSeries } from '$lib/utils/recurring';
 
   type Tab = 'dashboard' | 'document' | 'history' | 'clients' | 'settings';
 
@@ -38,11 +42,13 @@
   let toast: ToastMessage | null = null;
   let toastTimer: number | undefined;
   let previewWidth = 0;
+  let sendTarget: DocumentDraft | null = null;
 
   $: ui = getAppText(appLanguage);
   $: isEnglish = appLanguage === 'en';
   $: dirty = JSON.stringify(cloneDraft(draft)) !== savedSnapshot;
   $: current = documents.find((document) => document.id === editingDocumentId);
+  $: currentSeries = current && getRecurringSeries(documents).find((series) => series.latest.id === current.id);
   $: chain = getChain(documents, draft, editingDocumentId);
   $: label = getAppDocumentLabel(draft.documentType, appLanguage);
   $: nextType = draft.documentType === 'offer' ? ('invoice' as const) : draft.documentType === 'invoice' ? ('receipt' as const) : null;
@@ -114,20 +120,29 @@
     return getNextDocumentNumber(document.documentType);
   }
 
+  // Bahasa, template, mata uang, dan metode bayar mengikuti dokumen terakhir klien tersebut.
+  function clientFormat(clientId: string): Partial<DocumentDraft> {
+    const last = documents.find((document) => document.clientId === clientId);
+    if (!last) return {};
+
+    const { language, template, currency, paymentMethod, projectCode, projectName } = last;
+
+    return { language, template, currency, paymentMethod, projectCode, projectName };
+  }
+
+  async function handleClientSelected(): Promise<void> {
+    if (editingDocumentId) return;
+
+    draft = { ...draft, ...clientFormat(draft.clientId) };
+    await handleRenumber();
+  }
+
   async function createNewDocument(documentType: DocumentType, client?: ClientRecord): Promise<void> {
     if (!mayDiscard()) return;
 
     const next = createDraft(documentType, '', company.defaultDocumentLanguage);
-    // Pekerjaan proyek biasanya berulang: ikuti format dokumen terakhir (klien tersebut).
-    const last = documents.find((document) => document.documentType === documentType && (!client || document.clientId === client.id));
-
-    if (last?.template === 'modern') {
-      const { template, currency, language, paymentMethod, projectCode, projectName, clientId, customerName, customerCompany, customerAddress, customerPhone, customerEmail } = last;
-      Object.assign(next, { template, currency, language, paymentMethod, projectCode, projectName, clientId, customerName, customerCompany, customerAddress, customerPhone, customerEmail });
-    }
-
     if (client) {
-      Object.assign(next, { clientId: client.id, customerName: client.name, customerCompany: client.companyName, customerAddress: client.address, customerPhone: client.phone, customerEmail: client.email });
+      Object.assign(next, { clientId: client.id, customerName: client.name, customerCompany: client.companyName, customerAddress: client.address, customerPhone: client.phone, customerEmail: client.email }, clientFormat(client.id));
     }
 
     next.documentNumber = await resolveDocumentNumber(next);
@@ -318,10 +333,11 @@
   async function createRecurring(series: RecurringSeries): Promise<void> {
     if (!mayDiscard()) return;
 
-    const { latest, seriesId, nextDate } = series;
+    const { latest, seriesId } = series;
+    const issueDate = toDateInputValue(new Date());
     const next = deriveDocument(cloneDraft(latest), 'invoice', '', { sourceId: '', sourceNumber: '' });
     const paymentDays = Math.round((Date.parse(latest.dueDate) - Date.parse(latest.issueDate)) / 86400000);
-    Object.assign(next, { repeat: latest.repeat, seriesId, issueDate: nextDate, dueDate: addDays(nextDate, paymentDays) });
+    Object.assign(next, { repeat: latest.repeat, seriesId, issueDate, dueDate: addDays(issueDate, paymentDays) });
     next.documentNumber = await resolveDocumentNumber(next);
     openEditor(next, null, true);
   }
@@ -375,6 +391,42 @@
   function handleLanguageChange(event: CustomEvent<DocumentLanguage>): void {
     appLanguage = event.detail;
     company = { ...company, appLanguage: event.detail };
+  }
+
+  async function send(channel: ShareChannel, message: ShareMessage): Promise<void> {
+    try {
+      await share(channel, message);
+    } catch (error) {
+      showToast(`${isEnglish ? 'Could not open the app:' : 'Gagal membuka aplikasi:'} ${errorMessage(error)}`, 'error');
+    }
+  }
+
+  function openSend(document: DocumentDraft): void {
+    sendTarget = cloneDraft(document);
+  }
+
+  async function sendDocument(channel: ShareChannel, message: ShareMessage, remember: boolean): Promise<void> {
+    const client = clients.find((item) => item.id === sendTarget?.clientId);
+    await send(channel, message);
+
+    if (!remember || !client || !((!client.phone && message.phone) || (!client.email && message.email))) return;
+
+    const { name, companyName, address, phone, email } = client;
+    await upsertClient(client.id, { name, companyName, address, phone: phone || message.phone || '', email: email || message.email || '' });
+    clients = await loadClients();
+    showToast(isEnglish ? 'Contact saved to the client.' : 'Kontak disimpan di data klien.', 'success');
+  }
+
+  async function exportSendTarget(): Promise<void> {
+    if (!sendTarget) return;
+
+    try {
+      const path = await exportDocumentPdf(sendTarget, company);
+      showToast(`${ui.pdfSaved}: ${path}`, 'success');
+    } catch (error) {
+      const cancelled = errorMessage(error) === 'Dibatalkan';
+      showToast(cancelled ? ui.pdfCancelled : `${ui.pdfFailed} ${errorMessage(error)}`, cancelled ? 'info' : 'error');
+    }
   }
 
   async function exportPdf(): Promise<void> {
@@ -432,6 +484,10 @@
 {:else}
   <Toast {toast} />
 
+  {#if sendTarget}
+    <SendDialog document={sendTarget} {company} language={appLanguage} on:close={() => (sendTarget = null)} on:pdf={exportSendTarget} on:send={(event) => sendDocument(event.detail.channel, event.detail.message, event.detail.remember)} />
+  {/if}
+
   <main class="app-shell">
     <aside class="sidebar no-print">
       <div class="app-brand">Dony Invoice</div>
@@ -452,7 +508,7 @@
 
     <section class="workspace">
       {#if activeTab === 'dashboard'}
-        <Dashboard {documents} language={appLanguage} on:create={(event) => createNewDocument(event.detail)} on:open={(event) => openDocument(event.detail)} on:paid={(event) => markPaid(event.detail)} on:next={(event) => goNext(event.detail)} on:repeat={(event) => createRecurring(event.detail)} on:stop={(event) => stopRecurring(event.detail)} />
+        <Dashboard {documents} language={appLanguage} on:create={(event) => createNewDocument(event.detail)} on:open={(event) => openDocument(event.detail)} on:paid={(event) => markPaid(event.detail)} on:next={(event) => goNext(event.detail)} on:repeat={(event) => createRecurring(event.detail)} on:stop={(event) => stopRecurring(event.detail)} on:send={(event) => openSend(event.detail)} />
       {:else if activeTab === 'history'}
         <DocumentHistory
           {documents}
@@ -464,6 +520,7 @@
           on:next={(event) => goNext(event.detail)}
           on:duplicate={(event) => duplicate(event.detail)}
           on:delete={(event) => handleDeleteDocument(event.detail)}
+          on:send={(event) => openSend(event.detail)}
         />
       {:else if activeTab === 'document'}
         <div class="editor-bar no-print">
@@ -479,10 +536,13 @@
             </div>
 
             <div class="button-row">
-              <AppButton variant="ghost" on:click={() => window.print()}>Print</AppButton>
               <AppButton variant="secondary" on:click={exportPdf}>Export PDF</AppButton>
+              <AppButton variant="secondary" on:click={() => validate() && openSend(draft)}>{isEnglish ? 'Send' : 'Kirim'}</AppButton>
               {#if draft.documentType === 'invoice' && current?.status === 'draft'}
                 <AppButton variant="secondary" on:click={() => current && markPaid(current)}>{isEnglish ? 'Mark paid' : 'Tandai lunas'}</AppButton>
+              {/if}
+              {#if currentSeries}
+                <AppButton variant="secondary" disabled={saving} on:click={() => currentSeries && createRecurring(currentSeries)}>{isEnglish ? 'Create next invoice' : 'Buat tagihan berikutnya'}</AppButton>
               {/if}
               {#if nextType}
                 <AppButton variant="secondary" disabled={saving} on:click={continueFlow}>
@@ -518,6 +578,7 @@
           </ol>
 
           <div class="button-row editor-extra">
+            <AppButton variant="ghost" on:click={() => window.print()}>Print</AppButton>
             {#if draft.documentType !== 'receipt'}
               <AppButton variant="ghost" disabled={saving} on:click={changeType}>
                 {draft.documentType === 'invoice' ? (isEnglish ? 'Change into quotation' : 'Ubah jadi penawaran') : isEnglish ? 'Change into invoice' : 'Ubah jadi invoice'}
@@ -532,7 +593,14 @@
 
         <div class="content-grid">
           <div class="editor-panel no-print">
-            <DocumentForm bind:draft {clients} {appLanguage} on:renumber={handleRenumber} />
+            <DocumentForm bind:draft {clients} {appLanguage} on:renumber={handleRenumber} on:client={handleClientSelected} />
+            {#if current}
+              {#key current.id}
+                <DocumentRecords document={current} language={appLanguage} on:paid={() => current && markPaid(current)} on:error={(event) => showToast(event.detail, 'error')} />
+              {/key}
+            {:else}
+              <p class="form-hint">{isEnglish ? 'Save the document to record payments or attach a PDF.' : 'Simpan dokumen untuk mencatat pembayaran atau melampirkan PDF.'}</p>
+            {/if}
           </div>
           <div class="preview-panel" bind:clientWidth={previewWidth}>
             <div class="preview-scale" style={`zoom: ${previewZoom}`}>
@@ -551,6 +619,7 @@
         </div>
       {:else}
         <CompanySettings settings={company} {saving} on:save={handleSaveSettings} on:languageChange={handleLanguageChange} />
+        <DataTools {company} language={appLanguage} on:changed={refreshData} on:notify={(event) => showToast(event.detail.message, event.detail.type)} />
       {/if}
     </section>
   </main>

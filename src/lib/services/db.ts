@@ -1,7 +1,7 @@
 import Database from '@tauri-apps/plugin-sql';
 import { documentConfigs, documentOrder } from '$lib/document-config';
 import { defaultCompanySettings } from '$lib/constants';
-import type { ClientDraft, ClientRecord, CompanySettings, DashboardSummary, DocumentDraft, DocumentItem, DocumentLanguage, DocumentRecord, DocumentStatus, DocumentType, PaymentMethod } from '$lib/types';
+import type { AttachmentRecord, PaymentRecord, ClientDraft, ClientRecord, CompanySettings, DashboardSummary, DocumentDraft, DocumentItem, DocumentLanguage, DocumentRecord, DocumentStatus, DocumentType, PaymentMethod } from '$lib/types';
 import { calculateSubtotal, calculateTotal } from '$lib/utils/format';
 import { createKey } from '$lib/utils/id';
 
@@ -413,6 +413,28 @@ export async function initDatabase(): Promise<void> {
     updated_at TEXT NOT NULL
   )`);
 
+  await db.execute(`CREATE TABLE IF NOT EXISTS document_payments (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL,
+    paid_date TEXT NOT NULL,
+    method TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    gross REAL NOT NULL,
+    fee REAL NOT NULL DEFAULT 0,
+    net REAL NOT NULL,
+    transaction_id TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`);
+
+  await db.execute(`CREATE TABLE IF NOT EXISTS document_attachments (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    data_base64 TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`);
+
   await ensureDocumentColumns(db);
   await ensureClientColumns(db);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_created_at ON documents(created_at)');
@@ -563,6 +585,71 @@ export async function loadDocuments(documentType?: DocumentType): Promise<Docume
 export async function deleteDocument(id: string): Promise<void> {
   const db = await connect();
   await db.execute('DELETE FROM documents WHERE id = ?', [id]);
+  await db.execute('DELETE FROM document_payments WHERE document_id = ?', [id]);
+  await db.execute('DELETE FROM document_attachments WHERE document_id = ?', [id]);
+}
+
+export async function loadPayments(documentId: string): Promise<PaymentRecord[]> {
+  const db = await connect();
+
+  return db.select<PaymentRecord[]>(
+    `SELECT id, document_id AS documentId, paid_date AS paidDate, method, currency, gross, fee, net, transaction_id AS transactionId
+    FROM document_payments WHERE document_id = ? ORDER BY paid_date, created_at`,
+    [documentId]
+  );
+}
+
+export async function addPayment(payment: Omit<PaymentRecord, 'id' | 'net'>): Promise<void> {
+  const db = await connect();
+
+  if (payment.transactionId) {
+    const used = await db.select<CountRow[]>('SELECT COUNT(*) AS total FROM document_payments WHERE transaction_id = ?', [payment.transactionId]);
+    if (Number(used[0]?.total) > 0) throw new Error(`ID transaksi ${payment.transactionId} sudah tercatat.`);
+  }
+
+  // Dibulatkan ke sen agar selisih tidak menjadi 397.40000000000003.
+  const net = Math.round((payment.gross - payment.fee) * 100) / 100;
+
+  await db.execute(
+    `INSERT INTO document_payments(id, document_id, paid_date, method, currency, gross, fee, net, transaction_id, evidence, created_at)
+    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+    [createKey(), payment.documentId, payment.paidDate, payment.method, payment.currency, payment.gross, payment.fee, net, payment.transactionId, new Date().toISOString()]
+  );
+}
+
+export async function deletePayment(id: string): Promise<void> {
+  const db = await connect();
+  await db.execute('DELETE FROM document_payments WHERE id = ?', [id]);
+}
+
+export async function loadAttachments(documentId: string): Promise<AttachmentRecord[]> {
+  const db = await connect();
+
+  return db.select<AttachmentRecord[]>('SELECT id, document_id AS documentId, file_name AS fileName FROM document_attachments WHERE document_id = ? ORDER BY created_at', [documentId]);
+}
+
+// Isi file disimpan di database supaya ikut ter-backup bersama dokumennya.
+export async function addAttachment(documentId: string, fileName: string, bytes: Uint8Array): Promise<void> {
+  const db = await connect();
+  let binary = '';
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+
+  await db.execute('INSERT INTO document_attachments(id, document_id, file_name, data_base64, created_at) VALUES(?, ?, ?, ?, ?)', [createKey(), documentId, fileName, btoa(binary), new Date().toISOString()]);
+}
+
+export async function loadAttachmentData(id: string): Promise<Uint8Array> {
+  const db = await connect();
+  const rows = await db.select<{ data: string }[]>('SELECT data_base64 AS data FROM document_attachments WHERE id = ?', [id]);
+  if (!rows[0]) throw new Error('Lampiran tidak ditemukan.');
+
+  return Uint8Array.from(atob(rows[0].data), (char) => char.charCodeAt(0));
+}
+
+export async function deleteAttachment(id: string): Promise<void> {
+  const db = await connect();
+  await db.execute('DELETE FROM document_attachments WHERE id = ?', [id]);
 }
 
 export async function loadDashboardSummary(): Promise<DashboardSummary[]> {

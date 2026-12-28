@@ -18,7 +18,17 @@
     next: DocumentRecord;
     duplicate: DocumentRecord;
     delete: DocumentRecord;
+    send: DocumentRecord;
   }>();
+
+  // Menu "Lainnya" tertutup saat pengguna mengklik di luarnya.
+  function closeMenus(event: MouseEvent): void {
+    for (const menu of table.querySelectorAll('details[open]')) {
+      if (!menu.contains(event.target as Node)) menu.removeAttribute('open');
+    }
+  }
+
+  let table: HTMLTableElement;
 
   const today = toDateInputValue(new Date());
 
@@ -35,13 +45,20 @@
     return '';
   }
 
+  // Klik di mana saja pada baris membuka dokumen; tombol di dalamnya tetap dengan aksinya sendiri.
+  function openRow(event: MouseEvent, document: DocumentRecord): void {
+    if (!(event.target as HTMLElement).closest('button, details')) dispatch('open', document);
+  }
+
   // Template profesional tidak mencetak jatuh tempo, jadi tidak ditandai terlambat.
   function isOverdue(document: DocumentRecord): boolean {
     return document.documentType === 'invoice' && document.template === 'classic' && document.status === 'draft' && document.dueDate < today;
   }
 </script>
 
-<table class="doc-table">
+<svelte:window on:click={closeMenus} />
+
+<table class="doc-table" bind:this={table}>
   <thead>
     <tr>
       <th>{isEnglish ? 'Document' : 'Dokumen'}</th>
@@ -53,7 +70,9 @@
   </thead>
   <tbody>
     {#each rows as document (document.id)}
-      <tr>
+      <!-- Keyboard memakai tombol nomor dokumen di dalam baris. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+      <tr class="row-link" on:click={(event) => openRow(event, document)}>
         <td>
           <button class="doc-link" type="button" on:click={() => dispatch('open', document)}>{document.documentNumber}</button>
           <span class="cell-sub">{getAppDocumentLabel(document.documentType, language)} · {formatDocumentDate(document.issueDate, language)}</span>
@@ -77,9 +96,15 @@
             {#if nextLabel(document, documents, isEnglish)}
               <AppButton variant="ghost" on:click={() => dispatch('next', document)}>{nextLabel(document, documents, isEnglish)}</AppButton>
             {/if}
+            <AppButton variant="ghost" on:click={() => dispatch('send', document)}>{isEnglish ? 'Send' : 'Kirim'}</AppButton>
             {#if manage}
-              <AppButton variant="ghost" on:click={() => dispatch('duplicate', document)}>{isEnglish ? 'Duplicate' : 'Salin'}</AppButton>
-              <AppButton variant="danger" on:click={() => dispatch('delete', document)}>{isEnglish ? 'Delete' : 'Hapus'}</AppButton>
+              <details class="row-menu">
+                <summary aria-label={`${isEnglish ? 'More actions for' : 'Aksi lain untuk'} ${document.documentNumber}`}>⋯</summary>
+                <div>
+                  <AppButton variant="ghost" full on:click={() => dispatch('duplicate', document)}>{isEnglish ? 'Duplicate' : 'Salin'}</AppButton>
+                  <AppButton variant="danger" full on:click={() => dispatch('delete', document)}>{isEnglish ? 'Delete' : 'Hapus'}</AppButton>
+                </div>
+              </details>
             {/if}
           </div>
         </td>

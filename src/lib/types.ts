@@ -111,6 +111,24 @@ export type DocumentRecord = DocumentDraft & {
   updatedAt: string;
 };
 
+export type PaymentRecord = {
+  id: string;
+  documentId: string;
+  paidDate: string;
+  method: string;
+  currency: Currency;
+  gross: number;
+  fee: number;
+  net: number;
+  transactionId: string;
+};
+
+export type AttachmentRecord = {
+  id: string;
+  documentId: string;
+  fileName: string;
+};
+
 export type DashboardSummary = {
   documentType: DocumentType;
   label: string;

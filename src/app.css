@@ -140,6 +140,8 @@ label > span { color: var(--muted); font-size: 12px; font-weight: 600; }
 .doc-table .actions .button-row { flex-wrap: nowrap; justify-content: flex-end; gap: 4px; }
 .doc-link { border: 0; background: none; padding: 0; color: var(--navy); font-weight: 700; text-align: left; }
 .doc-link:hover { text-decoration: underline; }
+.doc-table tr.row-link { cursor: pointer; }
+.row-link:hover .doc-link { text-decoration: underline; }
 .cell-sub { display: block; color: var(--muted); font-size: 12px; }
 .text-danger { color: var(--danger); font-weight: 600; }
 
@@ -251,3 +253,26 @@ details > summary + * { margin-top: 12px; }
   justify-content: space-between;
   gap: 12px;
 }
+
+.choice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.choice-row > span { color: var(--muted); font-size: 12px; font-weight: 600; }
+.form-hint { margin: 0; color: var(--muted); font-size: 12px; }
+
+.page.dashboard { max-width: 1400px; }
+.row-menu { position: relative; }
+.row-menu summary { display: grid; place-items: center; width: 32px; min-height: 32px; border-radius: 6px; color: var(--muted); font-size: 18px; list-style: none; cursor: pointer; }
+.row-menu summary::-webkit-details-marker { display: none; }
+.row-menu summary:hover { background: var(--subtle); }
+.row-menu > div { position: absolute; z-index: 5; top: 100%; right: 0; display: grid; min-width: 140px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 4px; box-shadow: 0 4px 12px rgba(20, 35, 44, 0.12); }
+.send-dialog { width: min(560px, calc(100vw - 48px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0; color: var(--text); }
+.send-dialog::backdrop { background: rgba(20, 35, 44, 0.4); }
+.attach-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; }
+.dialog-actions { justify-content: flex-end; }
+.check-row { display: flex; align-items: flex-start; gap: 8px; }
+.check-row input { width: auto; min-height: 0; margin: 2px 0 0; }
+.record-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.record-row > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.record-row span { color: var(--muted); font-size: 12px; }
+.data-tools { display: grid; gap: 16px; margin-top: 20px; }
+.import-preview { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.import-preview ul { margin: 0; padding-left: 18px; }

@@ -11,7 +11,7 @@
   export let clients: ClientRecord[] = [];
   export let appLanguage: DocumentLanguage = 'id';
 
-  const dispatch = createEventDispatcher<{ renumber: void }>();
+  const dispatch = createEventDispatcher<{ renumber: void; client: void }>();
 
   const paymentMethods: PaymentMethod[] = ['Bank Transfer', 'PayPal', 'Tunai', 'QRIS', 'E-Wallet'];
   const unitLabels: Record<DocumentItemUnit, string> = { qty: 'Qty', hrs: 'Hrs', mandays: 'Mandays' };
@@ -26,9 +26,7 @@
     if (draft.template === template) return;
 
     draft.template = template;
-    if (template === 'modern') {
-      draft.language = 'en';
-    } else {
+    if (template === 'classic') {
       draft.currency = 'IDR';
     }
 
@@ -57,6 +55,7 @@
     draft.customerAddress = client.address;
     draft.customerPhone = client.phone;
     draft.customerEmail = client.email;
+    dispatch('client');
   }
 
   function clearClientSelection(): void {
@@ -73,8 +72,23 @@
     </div>
   </div>
 
-  {#if isModern}
-    <div class="panel-body">
+  <div class="panel-body">
+    <div class="choice-row">
+      <span>{text.documentLanguage}</span>
+      <div class="segmented" role="group" aria-label={text.documentLanguage}>
+        <button type="button" class:active={draft.language === 'id'} aria-pressed={draft.language === 'id'} on:click={() => (draft.language = 'id')}>Indonesia</button>
+        <button type="button" class:active={draft.language === 'en'} aria-pressed={draft.language === 'en'} on:click={() => (draft.language = 'en')}>English</button>
+      </div>
+    </div>
+
+    {#if !isModern && draft.language === 'en'}
+      <p class="form-hint">
+        {isEnglish ? 'Overseas client? The Project format adds AUD/USD, SWIFT and a PayPal link.' : 'Klien luar negeri? Format Profesional punya AUD/USD, SWIFT, dan link PayPal.'}
+        <button type="button" class="doc-link" on:click={() => setTemplate('modern')}>{isEnglish ? 'Use Project format' : 'Pakai format Profesional'}</button>
+      </p>
+    {/if}
+
+    {#if isModern}
       <div class="form-grid two">
         <label>
           <span>{isEnglish ? 'Project code' : 'Kode proyek'}</span>
@@ -93,8 +107,8 @@
           <input bind:value={draft.projectName} placeholder="Fusion Field Light (FFL)" />
         </label>
       </div>
-    </div>
-  {/if}
+    {/if}
+  </div>
 </section>
 
 <section class="panel">
@@ -238,13 +252,6 @@
           <input type="date" bind:value={draft.dueDate} />
         </label>
       {/if}
-      <label>
-        <span>{text.documentLanguage}</span>
-        <select bind:value={draft.language}>
-          <option value="id">Indonesia</option>
-          <option value="en">English</option>
-        </select>
-      </label>
       <label class="full-field">
         <span>{isModern ? (isEnglish ? 'Closing message' : 'Pesan penutup') : isEnglish ? 'Document note' : 'Catatan dokumen'}</span>
         <textarea rows="3" bind:value={draft.serviceNote} placeholder={isEnglish ? 'Leave blank to use the default' : 'Kosongkan untuk memakai teks bawaan'}></textarea>

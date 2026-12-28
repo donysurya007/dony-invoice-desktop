@@ -466,10 +466,16 @@ function drawSummarySection(page: PDFPage, context: PdfContext, top: number): vo
   const signTop = summaryTop + 135 + 24;
   const bankHeight = 132;
   drawBox(page, left, yTop(signTop, bankHeight), px(306), px(bankHeight));
-  drawText(page, text.bankAccount, left + px(22), yTop(signTop + 31), 8, context.fonts.bold, context.accent);
-  drawWrapped(page, `Bank: ${context.company.bankName || '-'}`, left + px(22), yTop(signTop + 60), 8, context.fonts.regular, px(260), 12, black);
-  drawWrapped(page, `${text.accountNumber}: ${context.company.bankAccountNumber || '-'}`, left + px(22), yTop(signTop + 86), 8, context.fonts.regular, px(260), 12, black);
-  drawWrapped(page, `${text.accountName}: ${context.company.bankAccountHolder || '-'}`, left + px(22), yTop(signTop + 112), 8, context.fonts.regular, px(260), 12, black);
+  if (context.document.paymentMethod === 'PayPal') {
+    drawText(page, 'PAYPAL', left + px(22), yTop(signTop + 31), 8, context.fonts.bold, context.accent);
+    drawWrapped(page, `${text.accountName}: ${context.company.paypalAccount || '-'}`, left + px(22), yTop(signTop + 60), 8, context.fonts.regular, px(260), 12, black);
+    drawWrapped(page, `Link: ${context.company.paypalLink || '-'}`, left + px(22), yTop(signTop + 86), 8, context.fonts.regular, px(260), 12, black);
+  } else {
+    drawText(page, text.bankAccount, left + px(22), yTop(signTop + 31), 8, context.fonts.bold, context.accent);
+    drawWrapped(page, `Bank: ${context.company.bankName || '-'}`, left + px(22), yTop(signTop + 60), 8, context.fonts.regular, px(260), 12, black);
+    drawWrapped(page, `${text.accountNumber}: ${context.company.bankAccountNumber || '-'}`, left + px(22), yTop(signTop + 86), 8, context.fonts.regular, px(260), 12, black);
+    drawWrapped(page, `${text.accountName}: ${context.company.bankAccountHolder || '-'}`, left + px(22), yTop(signTop + 112), 8, context.fonts.regular, px(260), 12, black);
+  }
 
   const signatureX = right - px(306);
   drawCenteredText(page, `${context.company.city || '-'}, ${formatDocumentDate(context.document.issueDate, context.document.language)}`, signatureX + px(153), yTop(signTop + 30), 8, context.fonts.regular, gray);

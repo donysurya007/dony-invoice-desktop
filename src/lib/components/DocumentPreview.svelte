@@ -201,10 +201,16 @@
 
         <div class="invoice-sign-grid">
           <div class="invoice-box bank-box">
-            <span>{text.bankAccount}</span>
-            <p>Bank: {company.bankName || '-'}</p>
-            <p>{text.accountNumber}: {company.bankAccountNumber || '-'}</p>
-            <p>{text.accountName}: {company.bankAccountHolder || '-'}</p>
+            {#if document.paymentMethod === 'PayPal'}
+              <span>PAYPAL</span>
+              <p>{text.accountName}: {company.paypalAccount || '-'}</p>
+              <p>Link: {company.paypalLink || '-'}</p>
+            {:else}
+              <span>{text.bankAccount}</span>
+              <p>Bank: {company.bankName || '-'}</p>
+              <p>{text.accountNumber}: {company.bankAccountNumber || '-'}</p>
+              <p>{text.accountName}: {company.bankAccountHolder || '-'}</p>
+            {/if}
           </div>
 
           <div class="signature-box">

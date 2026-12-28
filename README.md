@@ -60,6 +60,10 @@ flowchart LR
 - **Export PDF dan Print** ukuran A4, otomatis berlanjut ke halaman berikutnya.
 - **Dua bahasa** (Indonesia dan Inggris), untuk aplikasi maupun dokumen.
 - **Nomor otomatis**, misalnya `INV-001-DI-2026` (Klasik) atau `INV-DEMO-20261228-001` (Profesional).
+- **Lampiran PDF** dan **catatan pembayaran** (termasuk biaya, misalnya PayPal) per invoice.
+- **Impor data penjualan** dari Excel memakai contoh format yang bisa diunduh di aplikasi.
+- **Ekspor CSV** daftar invoice untuk pembukuan.
+- **Backup dan pulihkan** seluruh data dalam satu file.
 - **Pintasan:** `Ctrl+N` invoice baru, `Ctrl+S` simpan.
 
 ## Menjalankan
@@ -82,11 +86,21 @@ npm run tauri dev
 | `npm run tauri build` | Membuat installer di `src-tauri/target/release/bundle` |
 | `npm run check` | Memeriksa Svelte dan TypeScript |
 
+## Memindahkan data dari Excel
+
+1. Buka **Pengaturan**, lalu **Unduh contoh format**.
+2. Isi di sheet **Data**, satu baris per barang. Baris dengan nomor invoice sama digabung menjadi satu invoice. Sheet **Contoh** dan **Petunjuk** tidak ikut diimpor.
+3. **Pilih file**, periksa ringkasan dan daftar baris bermasalah, lalu klik **Impor**.
+
+Kolom wajib: Tanggal, Nama Klien, dan Harga Satuan. Nomor yang sudah ada dilewati, tidak ditimpa.
+
 ## Data dan backup
 
 Data ada di `dony_invoice.db` di folder data aplikasi. Di Windows: `%APPDATA%\id.ezcode.dony-invoice\`.
 
-Untuk backup, tutup aplikasi lebih dulu, lalu salin `dony_invoice.db` beserta file `-wal` dan `-shm` bila ada.
+Untuk backup, buka **Pengaturan**, lalu **Backup data**. File `.json` yang dihasilkan bisa dipulihkan lewat **Pulihkan data**, termasuk di komputer lain. File ini memuat data usaha dan klien, jadi simpan di tempat yang aman.
+
+Sebelum impor dan pemulihan, aplikasi menyimpan salinan otomatis di folder `auto-backup` di folder data aplikasi.
 
 Data dari database versi lama (`nadhi_invoice.db`) dipindahkan otomatis saat aplikasi dijalankan.
 
