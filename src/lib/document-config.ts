@@ -208,6 +208,7 @@ export function getDocumentText(language: DocumentLanguage): DocumentText {
 
 export function getDocumentItemUnitLabel(unit: DocumentItemUnit, language: DocumentLanguage): string {
   if (unit === 'mandays') return 'Mandays';
+  if (unit === 'hrs') return 'Hrs';
 
   return language === 'en' ? 'Qty' : 'Qty';
 }
@@ -219,6 +220,7 @@ function hasOnlyUnit(units: DocumentItemUnit[], unit: DocumentItemUnit): boolean
 export function getDocumentQuantityColumnLabel(units: DocumentItemUnit[], language: DocumentLanguage): string {
   if (hasOnlyUnit(units, 'mandays')) return 'Mandays';
   if (hasOnlyUnit(units, 'qty')) return 'Qty';
+  if (hasOnlyUnit(units, 'hrs')) return 'Hrs';
 
   return language === 'en' ? 'Quantity' : 'Jumlah';
 }
@@ -237,12 +239,7 @@ export function shouldShowDocumentItemUnit(units: DocumentItemUnit[]): boolean {
 }
 
 export function getPaymentMethodLabel(method: PaymentMethod, language: DocumentLanguage): string {
-  if (language === 'id') return method;
-  if (method === 'Tunai') return 'Cash';
-  if (method === 'Bank Transfer') return 'Bank Transfer';
-  if (method === 'E-Wallet') return 'E-Wallet';
-
-  return 'QRIS';
+  return language === 'en' && method === 'Tunai' ? 'Cash' : method;
 }
 
 export function getStatusLabel(status: DocumentStatus, documentType: DocumentType, language: DocumentLanguage = 'id'): string {
@@ -251,6 +248,8 @@ export function getStatusLabel(status: DocumentStatus, documentType: DocumentTyp
     if (documentType === 'offer' && status === 'approved') return 'Approved';
     if (documentType === 'invoice' && status === 'paid') return 'Paid';
     if (documentType === 'receipt' && status === 'paid') return 'Completed';
+    if (documentType === 'invoice') return 'Unpaid';
+    if (documentType === 'offer') return 'Waiting';
 
     return 'Draft';
   }
@@ -259,6 +258,8 @@ export function getStatusLabel(status: DocumentStatus, documentType: DocumentTyp
   if (documentType === 'offer' && status === 'approved') return 'Disetujui';
   if (documentType === 'invoice' && status === 'paid') return 'Lunas';
   if (documentType === 'receipt' && status === 'paid') return 'Selesai';
+  if (documentType === 'invoice') return 'Belum dibayar';
+  if (documentType === 'offer') return 'Menunggu';
 
   return 'Draft';
 }

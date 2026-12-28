@@ -11,6 +11,7 @@
   const dispatch = createEventDispatcher<{
     save: { id: string | null; draft: ClientDraft };
     delete: ClientRecord;
+    invoice: ClientRecord;
   }>();
 
   let editingId: string | null = null;
@@ -124,7 +125,10 @@
                 <small>{getClientMeta(client)}</small>
               {/if}
             </button>
-            <AppButton variant="danger" on:click={() => deleteClient(client)}>{isEnglish ? 'Delete' : 'Hapus'}</AppButton>
+            <div class="button-row">
+              <AppButton variant="secondary" on:click={() => dispatch('invoice', client)}>{isEnglish ? 'New invoice' : 'Buat invoice'}</AppButton>
+              <AppButton variant="danger" on:click={() => deleteClient(client)}>{isEnglish ? 'Delete' : 'Hapus'}</AppButton>
+            </div>
           </article>
         {/each}
       </div>

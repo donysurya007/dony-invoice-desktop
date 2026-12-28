@@ -7,63 +7,66 @@
   import DocumentForm from '$lib/components/DocumentForm.svelte';
   import DocumentHistory from '$lib/components/DocumentHistory.svelte';
   import DocumentPreview from '$lib/components/DocumentPreview.svelte';
-  import DocumentTypeList from '$lib/components/DocumentTypeList.svelte';
+  import ModernInvoicePreview from '$lib/components/ModernInvoicePreview.svelte';
   import Toast from '$lib/components/Toast.svelte';
   import { createDraft, defaultCompanySettings } from '$lib/constants';
-  import { getCompletedStatus } from '$lib/document-config';
+  import { getStatusClass, getStatusLabel } from '$lib/document-config';
   import { getAppDocumentLabel, getAppText } from '$lib/i18n';
-  import { deleteClient, deleteDocument, getNextDocumentNumber, initDatabase, loadClients, loadCompanySettings, loadDashboardSummary, loadDocuments, saveCompanySettings, upsertClient, upsertDocument } from '$lib/services/db';
+  import { deleteClient, deleteDocument, getNextDocumentNumber, getNextProjectNumber, initDatabase, loadClients, loadCompanySettings, loadDocuments, saveCompanySettings, upsertClient, upsertDocument } from '$lib/services/db';
   import { exportDocumentPdf } from '$lib/services/pdf';
-  import type { ClientDraft, ClientRecord, CompanySettings as CompanySettingsType, DashboardSummary, DocumentDraft, DocumentLanguage, DocumentRecord, DocumentType, ToastMessage } from '$lib/types';
+  import type { ClientDraft, ClientRecord, CompanySettings as CompanySettingsType, DocumentDraft, DocumentLanguage, DocumentRecord, DocumentStatus, DocumentType, ToastMessage } from '$lib/types';
+  import { deriveDocument, findChild, getChain } from '$lib/utils/flow';
+  import { addDays } from '$lib/utils/format';
+  import type { RecurringSeries } from '$lib/utils/recurring';
 
   type Tab = 'dashboard' | 'document' | 'history' | 'clients' | 'settings';
 
+  const steps: DocumentType[] = ['offer', 'invoice', 'receipt'];
+
   let activeTab: Tab = 'dashboard';
-  let activeDocumentType: DocumentType = 'invoice';
   let historyFilter: DocumentType | 'all' = 'all';
   let loading = true;
   let saving = false;
+  let hasEditor = false;
   let editingDocumentId: string | null = null;
   let company: CompanySettingsType = defaultCompanySettings;
   let appLanguage: DocumentLanguage = defaultCompanySettings.appLanguage;
-  let draft: DocumentDraft = createDraft('invoice', `INV-001-DI-${new Date().getFullYear()}`);
+  let draft: DocumentDraft = createDraft('invoice', '');
+  let savedSnapshot = '';
   let documents: DocumentRecord[] = [];
   let clients: ClientRecord[] = [];
-  let summary: DashboardSummary[] = [];
   let toast: ToastMessage | null = null;
+  let toastTimer: number | undefined;
+  let previewWidth = 0;
 
   $: ui = getAppText(appLanguage);
-  $: activeDocumentLabel = getAppDocumentLabel(activeDocumentType, appLanguage);
-  $: pageTitle = activeTab === 'dashboard'
-    ? ui.dashboard
-    : activeTab === 'history'
-      ? ui.pageHistoryTitle
-      : activeTab === 'clients'
-        ? ui.pageClientsTitle
-        : activeTab === 'settings'
-          ? ui.pageSettingsTitle
-          : `${activeDocumentLabel} Generator`;
-  $: pageDescription = activeTab === 'dashboard'
-    ? ui.pageDashboardDescription
-    : activeTab === 'history'
-      ? ui.pageHistoryDescription
-      : activeTab === 'clients'
-        ? ui.pageClientsDescription
-        : activeTab === 'settings'
-          ? ui.pageSettingsDescription
-          : ui.documentWorkspaceDescription;
+  $: isEnglish = appLanguage === 'en';
+  $: dirty = JSON.stringify(cloneDraft(draft)) !== savedSnapshot;
+  $: current = documents.find((document) => document.id === editingDocumentId);
+  $: chain = getChain(documents, draft, editingDocumentId);
+  $: label = getAppDocumentLabel(draft.documentType, appLanguage);
+  $: nextType = draft.documentType === 'offer' ? ('invoice' as const) : draft.documentType === 'invoice' ? ('receipt' as const) : null;
+  $: hasNext = nextType ? Boolean(chain[nextType]) : false;
+  $: previewZoom = previewWidth ? Math.min(1, (previewWidth - 16) / 796) : 1;
 
   function showToast(message: string, type: ToastMessage['type'] = 'info'): void {
     toast = { message, type };
-    window.setTimeout(() => {
-      toast = null;
-    }, 2800);
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (toast = null), 3200);
   }
 
   function cloneDraft(document: DocumentDraft): DocumentDraft {
     return {
       documentType: document.documentType,
       language: document.language,
+      template: document.template,
+      currency: document.currency,
+      projectCode: document.projectCode,
+      projectName: document.projectName,
+      sourceId: document.sourceId,
+      sourceNumber: document.sourceNumber,
+      repeat: document.repeat,
+      seriesId: document.seriesId,
       documentNumber: document.documentNumber,
       issueDate: document.issueDate,
       dueDate: document.dueDate,
@@ -80,41 +83,256 @@
     };
   }
 
+  // `unsaved` menandai draf turunan/salinan yang belum ada di database.
+  function openEditor(next: DocumentDraft, id: string | null, unsaved = false): void {
+    editingDocumentId = id;
+    draft = next;
+    savedSnapshot = unsaved ? '' : JSON.stringify(cloneDraft(next));
+    hasEditor = true;
+    activeTab = 'document';
+    window.scrollTo(0, 0);
+  }
+
+  function mayDiscard(): boolean {
+    if (!hasEditor || !dirty) return true;
+
+    return window.confirm(isEnglish ? 'Discard unsaved changes?' : 'Buang perubahan yang belum disimpan?');
+  }
+
   async function refreshData(): Promise<void> {
     documents = await loadDocuments();
     clients = await loadClients();
-    summary = await loadDashboardSummary();
   }
 
-  async function createNewDocument(documentType: DocumentType = activeDocumentType): Promise<void> {
-    editingDocumentId = null;
-    activeDocumentType = documentType;
-    draft = createDraft(documentType, await getNextDocumentNumber(documentType), company.defaultDocumentLanguage);
-    activeTab = 'document';
+  async function resolveDocumentNumber(document: DocumentDraft): Promise<string> {
+    const code = document.projectCode.trim().toUpperCase();
+
+    if (document.template === 'modern' && code && document.issueDate) {
+      return getNextProjectNumber(document.documentType, code, document.issueDate);
+    }
+
+    return getNextDocumentNumber(document.documentType);
   }
 
-  async function openDocumentTab(documentType: DocumentType): Promise<void> {
-    if (activeDocumentType === documentType && activeTab === 'document') return;
+  async function createNewDocument(documentType: DocumentType, client?: ClientRecord): Promise<void> {
+    if (!mayDiscard()) return;
 
-    await createNewDocument(documentType);
+    const next = createDraft(documentType, '', company.defaultDocumentLanguage);
+    // Pekerjaan proyek biasanya berulang: ikuti format dokumen terakhir (klien tersebut).
+    const last = documents.find((document) => document.documentType === documentType && (!client || document.clientId === client.id));
+
+    if (last?.template === 'modern') {
+      const { template, currency, language, paymentMethod, projectCode, projectName, clientId, customerName, customerCompany, customerAddress, customerPhone, customerEmail } = last;
+      Object.assign(next, { template, currency, language, paymentMethod, projectCode, projectName, clientId, customerName, customerCompany, customerAddress, customerPhone, customerEmail });
+    }
+
+    if (client) {
+      Object.assign(next, { clientId: client.id, customerName: client.name, customerCompany: client.companyName, customerAddress: client.address, customerPhone: client.phone, customerEmail: client.email });
+    }
+
+    next.documentNumber = await resolveDocumentNumber(next);
+    openEditor(next, null);
   }
 
-  async function handleSaveDocument(event: CustomEvent<DocumentDraft>): Promise<void> {
+  async function deriveFrom(source: DocumentRecord, documentType: DocumentType): Promise<void> {
+    const isDuplicate = source.documentType === documentType;
+    const link = isDuplicate ? { sourceId: '', sourceNumber: '' } : { sourceId: source.id, sourceNumber: source.documentNumber };
+    const next = deriveDocument(cloneDraft(source), documentType, '', link);
+    next.documentNumber = await resolveDocumentNumber(next);
+    openEditor(next, null, true);
+  }
+
+  async function handleRenumber(): Promise<void> {
+    // Nomor dokumen yang sudah tersimpan tidak diubah otomatis.
+    if (editingDocumentId) return;
+
+    const documentNumber = await resolveDocumentNumber(draft);
+    draft = { ...draft, documentNumber };
+  }
+
+  function validate(): boolean {
+    let message = '';
+    if (!draft.customerName.trim()) message = isEnglish ? 'Enter the client name first.' : 'Isi nama klien dulu.';
+    else if (draft.items.some((item) => !item.description.trim())) message = isEnglish ? 'Every item needs a description.' : 'Setiap item perlu deskripsi.';
+    else if (!draft.documentNumber.trim()) message = isEnglish ? 'The document number is empty.' : 'Nomor dokumen masih kosong.';
+
+    if (message) showToast(message, 'error');
+
+    return !message;
+  }
+
+  function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  async function setStatus(document: DocumentRecord, status: DocumentStatus): Promise<void> {
+    await upsertDocument(document.id, cloneDraft(document), status);
+    await refreshData();
+  }
+
+  async function save(): Promise<DocumentRecord | null> {
+    if (saving || !validate()) return null;
+
     try {
       saving = true;
-      const saved = await upsertDocument(editingDocumentId, event.detail, 'draft');
+      const isNew = !editingDocumentId;
+      const status = current?.status ?? (draft.documentType === 'receipt' ? 'paid' : 'draft');
+      const saved = await upsertDocument(editingDocumentId, cloneDraft(draft), status);
       editingDocumentId = saved.id;
-      activeDocumentType = saved.documentType;
       draft = cloneDraft(saved);
+      savedSnapshot = JSON.stringify(cloneDraft(draft));
       await refreshData();
-      const label = getAppDocumentLabel(saved.documentType, appLanguage);
-      showToast(appLanguage === 'en' ? `${label} saved successfully.` : `${label} berhasil disimpan.`, 'success');
+
+      // Menyimpan tahap lanjutan ikut memperbarui status dokumen asalnya.
+      const source = documents.find((document) => document.id === saved.sourceId);
+      if (isNew && source && source.status === 'draft') {
+        if (saved.documentType === 'receipt') await setStatus(source, 'paid');
+        if (saved.documentType === 'invoice') await setStatus(source, 'approved');
+      }
+
+      showToast(isEnglish ? 'Saved.' : 'Tersimpan.', 'success');
+
+      return saved;
     } catch (error) {
-      const message = error instanceof Error ? error.message : appLanguage === 'en' ? 'Failed to save the document.' : 'Dokumen gagal disimpan.';
-      showToast(message, 'error');
+      showToast(errorMessage(error), 'error');
+
+      return null;
     } finally {
       saving = false;
     }
+  }
+
+  async function openDocument(document: DocumentRecord): Promise<void> {
+    if (hasEditor && document.id === editingDocumentId) {
+      activeTab = 'document';
+      return;
+    }
+    if (!mayDiscard()) return;
+
+    openEditor(cloneDraft(document), document.id);
+  }
+
+  async function goNext(source: DocumentRecord): Promise<void> {
+    const target = source.documentType === 'offer' ? 'invoice' : 'receipt';
+    const existing = findChild(documents, source.id, target);
+
+    if (existing) return openDocument(existing);
+    if (source.id !== editingDocumentId && !mayDiscard()) return;
+
+    await deriveFrom(source, target);
+  }
+
+  // Dari editor: simpan dulu bila perlu, baru lanjut ke tahap berikutnya.
+  async function continueFlow(): Promise<void> {
+    const source = !dirty && current ? current : await save();
+    if (source) await goNext(source);
+  }
+
+  async function markPaid(document: DocumentRecord): Promise<void> {
+    try {
+      await setStatus(document, 'paid');
+      showToast(isEnglish ? 'Marked as paid.' : 'Ditandai lunas.', 'success');
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    }
+  }
+
+  async function duplicate(document: DocumentRecord): Promise<void> {
+    if (!mayDiscard()) return;
+
+    await deriveFrom(document, document.documentType);
+  }
+
+  async function handleDeleteDocument(document: DocumentRecord): Promise<void> {
+    if (!window.confirm(`${ui.deleteDocumentConfirm} ${document.documentNumber}?`)) return;
+
+    await deleteDocument(document.id);
+    await refreshData();
+    await releaseSource(document);
+
+    if (editingDocumentId === document.id) {
+      editingDocumentId = null;
+      hasEditor = false;
+    }
+
+    showToast(ui.deleteDocumentSuccess, 'success');
+  }
+
+  // Dokumen asal kembali "menunggu" bila turunannya dihapus atau ternyata salah jenis.
+  async function releaseSource(child: DocumentDraft): Promise<void> {
+    const source = documents.find((document) => document.id === child.sourceId);
+    const advanced = child.documentType === 'receipt' ? 'paid' : 'approved';
+    if (source && source.status === advanced && !findChild(documents, source.id, child.documentType)) await setStatus(source, 'draft');
+  }
+
+  async function removeOpenDocument(): Promise<void> {
+    if (current) {
+      await handleDeleteDocument(current);
+      if (hasEditor) return;
+    } else {
+      if (!mayDiscard()) return;
+      hasEditor = false;
+    }
+    activeTab = 'history';
+  }
+
+  // Untuk yang salah buat: invoice menjadi penawaran, atau sebaliknya.
+  async function changeType(): Promise<void> {
+    const target = draft.documentType === 'offer' ? ('invoice' as const) : ('offer' as const);
+
+    if (editingDocumentId && findChild(documents, editingDocumentId, target === 'offer' ? 'receipt' : 'invoice')) {
+      const child = getAppDocumentLabel(target === 'offer' ? 'receipt' : 'invoice', appLanguage).toLowerCase();
+      showToast(isEnglish ? `Delete the linked ${child} first.` : `Hapus dulu ${child} yang terhubung.`, 'error');
+      return;
+    }
+    if (current && !validate()) return;
+
+    const previous = current;
+    const next: DocumentDraft = { ...cloneDraft(draft), documentType: target, sourceId: '', sourceNumber: '', repeat: '', seriesId: '' };
+
+    try {
+      next.documentNumber = await resolveDocumentNumber(next);
+
+      if (!previous) {
+        draft = next;
+        return;
+      }
+
+      const name = getAppDocumentLabel(target, appLanguage).toLowerCase();
+      const question = isEnglish
+        ? `Change ${previous.documentNumber} into a ${name}? It gets the number ${next.documentNumber} and its payment status is reset.`
+        : `Ubah ${previous.documentNumber} menjadi ${name}? Nomornya menjadi ${next.documentNumber} dan status bayarnya direset.`;
+      if (!window.confirm(question)) return;
+
+      const saved = await upsertDocument(previous.id, next, 'draft');
+      draft = cloneDraft(saved);
+      savedSnapshot = JSON.stringify(cloneDraft(draft));
+      await refreshData();
+      await releaseSource(previous);
+      showToast(isEnglish ? `Changed into a ${name}.` : `Diubah menjadi ${name}.`, 'success');
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    }
+  }
+
+  async function createRecurring(series: RecurringSeries): Promise<void> {
+    if (!mayDiscard()) return;
+
+    const { latest, seriesId, nextDate } = series;
+    const next = deriveDocument(cloneDraft(latest), 'invoice', '', { sourceId: '', sourceNumber: '' });
+    const paymentDays = Math.round((Date.parse(latest.dueDate) - Date.parse(latest.issueDate)) / 86400000);
+    Object.assign(next, { repeat: latest.repeat, seriesId, issueDate: nextDate, dueDate: addDays(nextDate, paymentDays) });
+    next.documentNumber = await resolveDocumentNumber(next);
+    openEditor(next, null, true);
+  }
+
+  async function stopRecurring(series: RecurringSeries): Promise<void> {
+    const question = isEnglish ? `Stop repeating the invoice for ${series.latest.customerName}?` : `Hentikan tagihan berulang untuk ${series.latest.customerName}?`;
+    if (!window.confirm(question)) return;
+
+    await upsertDocument(series.latest.id, { ...cloneDraft(series.latest), repeat: '' }, series.latest.status);
+    await refreshData();
+    if (editingDocumentId === series.latest.id) draft = { ...draft, repeat: '' };
   }
 
   async function handleSaveClient(event: CustomEvent<{ id: string | null; draft: ClientDraft }>): Promise<void> {
@@ -124,8 +342,7 @@
       clients = await loadClients();
       showToast(ui.saveClientSuccess, 'success');
     } catch (error) {
-      const message = error instanceof Error ? error.message : ui.saveClientError;
-      showToast(message, 'error');
+      showToast(errorMessage(error), 'error');
     } finally {
       saving = false;
     }
@@ -133,17 +350,11 @@
 
   async function handleDeleteClient(event: CustomEvent<ClientRecord>): Promise<void> {
     const client = event.detail;
-    const clientName = client.name;
-    const confirmed = window.confirm(`${ui.deleteClientConfirm} ${clientName}?`);
-    if (!confirmed) return;
+    if (!window.confirm(`${ui.deleteClientConfirm} ${client.name}?`)) return;
 
     await deleteClient(client.id);
     await refreshData();
-
-    if (draft.clientId === client.id) {
-      draft.clientId = '';
-    }
-
+    if (draft.clientId === client.id) draft = { ...draft, clientId: '' };
     showToast(ui.deleteClientSuccess, 'success');
   }
 
@@ -166,58 +377,29 @@
     company = { ...company, appLanguage: event.detail };
   }
 
-  function handleSelectDocument(event: CustomEvent<DocumentRecord>): void {
-    const selectedDocument = event.detail;
-    editingDocumentId = selectedDocument.id;
-    activeDocumentType = selectedDocument.documentType;
-    draft = cloneDraft(selectedDocument);
-    activeTab = 'document';
-  }
+  async function exportPdf(): Promise<void> {
+    if (!validate()) return;
 
-  async function handleDeleteDocument(event: CustomEvent<DocumentRecord>): Promise<void> {
-    const selectedDocument = event.detail;
-    const label = getAppDocumentLabel(selectedDocument.documentType, appLanguage).toLowerCase();
-    const confirmed = window.confirm(`${ui.deleteDocumentConfirm} ${label} ${selectedDocument.documentNumber}?`);
-    if (!confirmed) return;
-
-    await deleteDocument(selectedDocument.id);
-    await refreshData();
-
-    if (editingDocumentId === selectedDocument.id) {
-      await createNewDocument(selectedDocument.documentType);
-    }
-
-    showToast(ui.deleteDocumentSuccess, 'success');
-  }
-
-  async function handleCompleteDocument(event: CustomEvent<DocumentRecord>): Promise<void> {
-    const selectedDocument = event.detail;
-    const status = getCompletedStatus(selectedDocument.documentType);
-    await upsertDocument(selectedDocument.id, cloneDraft(selectedDocument), status);
-    await refreshData();
-    showToast(ui.updateStatusSuccess, 'success');
-  }
-
-  async function handleExportPdf(event: CustomEvent<DocumentDraft>): Promise<void> {
     try {
-      const path = await exportDocumentPdf(event.detail, company);
+      const path = await exportDocumentPdf(draft, company);
       showToast(`${ui.pdfSaved}: ${path}`, 'success');
     } catch (error) {
-      const failed = error instanceof Error && error.message !== 'Dibatalkan';
-      showToast(failed ? ui.pdfFailed : ui.pdfCancelled, failed ? 'error' : 'info');
+      const cancelled = errorMessage(error) === 'Dibatalkan';
+      showToast(cancelled ? ui.pdfCancelled : `${ui.pdfFailed} ${errorMessage(error)}`, cancelled ? 'info' : 'error');
     }
   }
 
-  function handlePrint(): void {
-    window.print();
-  }
+  function handleShortcut(event: KeyboardEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || loading) return;
+    const key = event.key.toLowerCase();
 
-  function openHistory(): void {
-    activeTab = 'history';
-  }
-
-  function handleHistoryFilter(event: CustomEvent<DocumentType | 'all'>): void {
-    historyFilter = event.detail;
+    if (key === 's' && activeTab === 'document') {
+      event.preventDefault();
+      void save();
+    } else if (key === 'n') {
+      event.preventDefault();
+      void createNewDocument('invoice');
+    }
   }
 
   onMount(async () => {
@@ -226,7 +408,6 @@
       company = await loadCompanySettings();
       appLanguage = company.appLanguage;
       await refreshData();
-      draft = createDraft(activeDocumentType, await getNextDocumentNumber(activeDocumentType), company.defaultDocumentLanguage);
     } catch {
       showToast(ui.databaseLoadError, 'error');
     } finally {
@@ -238,6 +419,8 @@
 <svelte:head>
   <title>Dony Invoice</title>
 </svelte:head>
+
+<svelte:window on:keydown={handleShortcut} />
 
 {#if loading}
   <main class="boot-screen">
@@ -251,62 +434,124 @@
 
   <main class="app-shell">
     <aside class="sidebar no-print">
-      <div class="app-brand">
-        <div class="brand-mark">D</div>
-        <div>
-          <strong>Dony Invoice</strong>
-          <span>{ui.brandSubtitle}</span>
-        </div>
-      </div>
+      <div class="app-brand">Dony Invoice</div>
+      <AppButton full on:click={() => createNewDocument('invoice')}>{isEnglish ? 'New invoice' : 'Invoice baru'}</AppButton>
 
       <nav>
-        <button class:active={activeTab === 'dashboard'} type="button" on:click={() => (activeTab = 'dashboard')}><span class="nav-dot"></span>{ui.dashboard}</button>
-        <button class:active={activeTab === 'document' && activeDocumentType === 'offer'} type="button" on:click={() => openDocumentTab('offer')}><span class="nav-dot"></span>{ui.quotation}</button>
-        <button class:active={activeTab === 'document' && activeDocumentType === 'invoice'} type="button" on:click={() => openDocumentTab('invoice')}><span class="nav-dot"></span>{ui.invoice}</button>
-        <button class:active={activeTab === 'document' && activeDocumentType === 'receipt'} type="button" on:click={() => openDocumentTab('receipt')}><span class="nav-dot"></span>{ui.receipt}</button>
-        <button class:active={activeTab === 'history'} type="button" on:click={openHistory}><span class="nav-dot"></span>{ui.history}</button>
-        <button class:active={activeTab === 'clients'} type="button" on:click={() => (activeTab = 'clients')}><span class="nav-dot"></span>{ui.clients}</button>
-        <button class:active={activeTab === 'settings'} type="button" on:click={() => (activeTab = 'settings')}><span class="nav-dot"></span>{ui.settings}</button>
+        <button class:active={activeTab === 'dashboard'} type="button" on:click={() => (activeTab = 'dashboard')}>{isEnglish ? 'Home' : 'Beranda'}</button>
+        <button class:active={activeTab === 'history'} type="button" on:click={() => (activeTab = 'history')}>{isEnglish ? 'Documents' : 'Dokumen'}</button>
+        <button class:active={activeTab === 'clients'} type="button" on:click={() => (activeTab = 'clients')}>{ui.clients}</button>
+        <button class:active={activeTab === 'settings'} type="button" on:click={() => (activeTab = 'settings')}>{ui.settings}</button>
+        {#if hasEditor}
+          <button class:active={activeTab === 'document'} type="button" on:click={() => (activeTab = 'document')}>{isEnglish ? 'Editing' : 'Sedang dibuka'}: {label}{dirty ? ' •' : ''}</button>
+        {/if}
       </nav>
 
-      <div class="sidebar-footer">
-        <AppButton full variant="secondary" on:click={() => createNewDocument(activeDocumentType)}>{appLanguage === 'en' ? `+ New ${activeDocumentLabel}` : `+ ${activeDocumentLabel} Baru`}</AppButton>
-      </div>
+      <kbd>Ctrl+N {isEnglish ? 'new invoice' : 'invoice baru'}<br />Ctrl+S {isEnglish ? 'save' : 'simpan'}</kbd>
     </aside>
 
     <section class="workspace">
-      <div class="workspace-header no-print">
-        <div>
-          <span>{ui.applicationDesktop}</span>
-          <h1>{pageTitle}</h1>
-        </div>
-        <p>{pageDescription}</p>
-      </div>
-
-      <div class="content-grid" class:single={activeTab !== 'document'}>
-        <div class="editor-panel no-print">
-          {#if activeTab === 'dashboard'}
-            <Dashboard {summary} {documents} language={appLanguage} on:create={(event) => createNewDocument(event.detail)} on:openHistory={openHistory} on:select={handleSelectDocument} />
-          {:else if activeTab === 'document'}
-            <div class="document-workflow">
-              <DocumentForm {draft} {clients} {saving} {appLanguage} on:save={handleSaveDocument} on:reset={() => createNewDocument(activeDocumentType)} on:exportPdf={handleExportPdf} on:print={handlePrint} />
-              <DocumentTypeList {documents} documentType={activeDocumentType} language={appLanguage} on:create={(event) => createNewDocument(event.detail)} on:select={handleSelectDocument} on:delete={handleDeleteDocument} on:complete={handleCompleteDocument} />
+      {#if activeTab === 'dashboard'}
+        <Dashboard {documents} language={appLanguage} on:create={(event) => createNewDocument(event.detail)} on:open={(event) => openDocument(event.detail)} on:paid={(event) => markPaid(event.detail)} on:next={(event) => goNext(event.detail)} on:repeat={(event) => createRecurring(event.detail)} on:stop={(event) => stopRecurring(event.detail)} />
+      {:else if activeTab === 'history'}
+        <DocumentHistory
+          {documents}
+          bind:filter={historyFilter}
+          language={appLanguage}
+          on:create={(event) => createNewDocument(event.detail)}
+          on:open={(event) => openDocument(event.detail)}
+          on:paid={(event) => markPaid(event.detail)}
+          on:next={(event) => goNext(event.detail)}
+          on:duplicate={(event) => duplicate(event.detail)}
+          on:delete={(event) => handleDeleteDocument(event.detail)}
+        />
+      {:else if activeTab === 'document'}
+        <div class="editor-bar no-print">
+          <div class="page-head">
+            <div class="page-head">
+              <h1>{label}</h1>
+              {#if current}
+                <span class="status-pill {getStatusClass(current.status)}">{getStatusLabel(current.status, current.documentType, appLanguage)}</span>
+              {/if}
+              {#if dirty}
+                <span class="cell-sub">{isEnglish ? 'Not saved' : 'Belum disimpan'}</span>
+              {/if}
             </div>
-          {:else if activeTab === 'history'}
-            <DocumentHistory {documents} filter={historyFilter} language={appLanguage} on:select={handleSelectDocument} on:delete={handleDeleteDocument} on:complete={handleCompleteDocument} on:filter={handleHistoryFilter} />
-          {:else if activeTab === 'clients'}
-            <ClientManager {clients} {saving} language={appLanguage} on:save={handleSaveClient} on:delete={handleDeleteClient} />
-          {:else}
-            <CompanySettings settings={company} {saving} on:save={handleSaveSettings} on:languageChange={handleLanguageChange} />
-          {/if}
+
+            <div class="button-row">
+              <AppButton variant="ghost" on:click={() => window.print()}>Print</AppButton>
+              <AppButton variant="secondary" on:click={exportPdf}>Export PDF</AppButton>
+              {#if draft.documentType === 'invoice' && current?.status === 'draft'}
+                <AppButton variant="secondary" on:click={() => current && markPaid(current)}>{isEnglish ? 'Mark paid' : 'Tandai lunas'}</AppButton>
+              {/if}
+              {#if nextType}
+                <AppButton variant="secondary" disabled={saving} on:click={continueFlow}>
+                  {hasNext ? (isEnglish ? 'Open' : 'Buka') : isEnglish ? 'Create' : 'Buat'} {getAppDocumentLabel(nextType, appLanguage).toLowerCase()}
+                </AppButton>
+              {/if}
+              <AppButton disabled={saving || (!dirty && Boolean(current))} on:click={save}>{saving ? (isEnglish ? 'Saving...' : 'Menyimpan...') : isEnglish ? 'Save' : 'Simpan'}</AppButton>
+            </div>
+          </div>
+
+          <div class="editor-subbar">
+          <ol class="flow" aria-label={isEnglish ? 'Document flow' : 'Alur dokumen'}>
+            {#each steps as step}
+              <li>
+                {#if step === draft.documentType}
+                  <span class="flow-step" aria-current="step">
+                    <strong>{getAppDocumentLabel(step, appLanguage)}</strong>
+                    <span>{draft.documentNumber}</span>
+                  </span>
+                {:else if chain[step]}
+                  <button type="button" on:click={() => chain[step] && openDocument(chain[step])}>
+                    <strong>{getAppDocumentLabel(step, appLanguage)}</strong>
+                    <span>{chain[step]?.documentNumber}</span>
+                  </button>
+                {:else}
+                  <span class="flow-step">
+                    <strong>{getAppDocumentLabel(step, appLanguage)}</strong>
+                    <span>{step === 'offer' ? (isEnglish ? 'Skipped (optional)' : 'Dilewati (opsional)') : isEnglish ? 'Not created yet' : 'Belum dibuat'}</span>
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+
+          <div class="button-row editor-extra">
+            {#if draft.documentType !== 'receipt'}
+              <AppButton variant="ghost" disabled={saving} on:click={changeType}>
+                {draft.documentType === 'invoice' ? (isEnglish ? 'Change into quotation' : 'Ubah jadi penawaran') : isEnglish ? 'Change into invoice' : 'Ubah jadi invoice'}
+              </AppButton>
+            {/if}
+            <AppButton variant="danger" disabled={saving} on:click={removeOpenDocument}>
+              {current ? (isEnglish ? 'Delete document' : 'Hapus dokumen') : isEnglish ? 'Discard draft' : 'Buang draf'}
+            </AppButton>
+          </div>
+          </div>
         </div>
 
-        {#if activeTab === 'document'}
-          <div class="preview-panel">
-            <DocumentPreview {company} document={draft} />
+        <div class="content-grid">
+          <div class="editor-panel no-print">
+            <DocumentForm bind:draft {clients} {appLanguage} on:renumber={handleRenumber} />
           </div>
-        {/if}
-      </div>
+          <div class="preview-panel" bind:clientWidth={previewWidth}>
+            <div class="preview-scale" style={`zoom: ${previewZoom}`}>
+              {#if draft.template === 'modern'}
+                <ModernInvoicePreview {company} document={draft} />
+              {:else}
+                <DocumentPreview {company} document={draft} />
+              {/if}
+            </div>
+          </div>
+        </div>
+      {:else if activeTab === 'clients'}
+        <div class="page">
+          <div class="page-head"><h1>{ui.clients}</h1></div>
+          <ClientManager {clients} {saving} language={appLanguage} on:save={handleSaveClient} on:delete={handleDeleteClient} on:invoice={(event) => createNewDocument('invoice', event.detail)} />
+        </div>
+      {:else}
+        <CompanySettings settings={company} {saving} on:save={handleSaveSettings} on:languageChange={handleLanguageChange} />
+      {/if}
     </section>
   </main>
 {/if}

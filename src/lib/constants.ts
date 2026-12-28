@@ -15,6 +15,13 @@ export const defaultCompanySettings: CompanySettings = {
   bankName: '',
   bankAccountNumber: '',
   bankAccountHolder: '',
+  bankSwiftCode: '',
+  bankCountry: '',
+  paypalAccount: '',
+  paypalLink: '',
+  displayName: '',
+  serviceLine: 'Jasa Pengembangan Aplikasi',
+  serviceLineEn: 'Application Development Services',
   signerName: '',
   signerRole: '',
   signerRoleEn: '',
@@ -34,14 +41,14 @@ export const defaultCompanySettings: CompanySettings = {
   signatureDataUrl: ''
 };
 
-export function createEmptyItem(language: DocumentLanguage = 'id'): DocumentItem {
+export function createEmptyItem(): DocumentItem {
   return {
     itemKey: createKey(),
-    description: language === 'en' ? 'Website / Application Development' : 'Pembuatan Website / Aplikasi',
-    note: language === 'en' ? 'Service note: website or application development services based on the agreed scope of work.' : 'Catatan layanan: layanan pengembangan website atau aplikasi sesuai kesepakatan pekerjaan.',
+    description: '',
+    note: '',
     quantity: 1,
     unit: 'qty',
-    unitPrice: 7500000
+    unitPrice: 0
   };
 }
 
@@ -52,6 +59,14 @@ export function createDraft(documentType: DocumentType, documentNumber: string, 
   return {
     documentType,
     language,
+    template: 'classic',
+    currency: 'IDR',
+    projectCode: '',
+    projectName: '',
+    sourceId: '',
+    sourceNumber: '',
+    repeat: '',
+    seriesId: '',
     documentNumber,
     issueDate,
     dueDate,
@@ -64,6 +79,6 @@ export function createDraft(documentType: DocumentType, documentNumber: string, 
     customerEmail: '',
     serviceNote: '',
     tax: 0,
-    items: [createEmptyItem(language)]
+    items: [createEmptyItem()]
   };
 }

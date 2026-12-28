@@ -14,6 +14,7 @@ import type { CompanySettings, DocumentDraft } from '$lib/types';
 import { calculateSubtotal, calculateTotal, cleanPdfFileName, formatDocumentDate } from '$lib/utils/format';
 import { terbilangRupiah } from '$lib/utils/number-to-words';
 import { documentAccentColor, hexToUnitRgb } from '$lib/utils/color';
+import { drawModernInvoice } from '$lib/utils/modern-invoice-pdf';
 import {
   documentLayout,
   getPageContentEndTop,
@@ -128,8 +129,13 @@ function drawTableCell(page: PDFPage, x: number, y: number, width: number, heigh
   page.drawRectangle({ x, y, width, height, borderColor: lightGray, borderWidth: 1, color });
 }
 
-function safeFileName(documentNumber: string): string {
-  return `${cleanPdfFileName(documentNumber || 'dokumen')}.pdf`;
+function safeFileName(document: DocumentDraft): string {
+  if (document.template !== 'modern') return `${cleanPdfFileName(document.documentNumber || 'dokumen')}.pdf`;
+
+  const title = (document.items[0]?.description || '').slice(0, 80);
+  const name = [getDocumentConfig(document.documentType, document.language).menuLabel, document.documentNumber, title ? `- ${title}` : ''].filter(Boolean).join(' ');
+
+  return `${name.replace(/[\\/:*?"<>|\n\r\t]/g, '-').trim()}.pdf`;
 }
 
 function formatRupiah(value: number): string {
@@ -191,7 +197,7 @@ type PdfContext = {
 };
 
 function drawMetaTable(page: PDFPage, rows: string[][], fonts: Fonts): void {
-  const x = px(488);
+  const x = px(420);
   const y = yTop(184, 38);
   const labelWidth = px(153);
   const valueWidth = px(153);
@@ -232,7 +238,7 @@ function drawDocumentHeader(page: PDFPage, context: PdfContext, pageIndex: numbe
     }
   }
 
-  drawRightText(page, isContinuation ? `${config.title} ${getDocumentText(context.document.language).continuation}` : config.title, right, yTop(isContinuation ? 68 : 82), isContinuation ? 19 : 27, context.fonts.bold, navy);
+  drawRightText(page, isContinuation ? `${config.title} ${getDocumentText(context.document.language).continuation}` : config.title, right, yTop(isContinuation ? 68 : 82), isContinuation ? 19 : 27, context.fonts.bold, context.accent);
   drawRightText(page, companyDescription, right, yTop(isContinuation ? 91 : 104), 8, context.fonts.regular, gray);
 }
 
@@ -312,7 +318,7 @@ function drawTableHeader(page: PDFPage, context: PdfContext, top: number): void 
   const unitPriceLabel = getDocumentUnitPriceColumnLabel(units, context.document.language);
   const text = getDocumentText(context.document.language);
 
-  page.drawRectangle({ x: metrics.x, y: headerY, width: metrics.width, height: headerHeight, color: navy });
+  page.drawRectangle({ x: metrics.x, y: headerY, width: metrics.width, height: headerHeight, color: context.accent });
   drawCenteredText(page, config.tableDescriptionLabel, metrics.x + metrics.descriptionWidth / 2, headerY + px(20), 8, context.fonts.bold, white);
   drawCenteredText(page, quantityLabel, metrics.x + metrics.descriptionWidth + metrics.quantityWidth / 2, headerY + px(20), 8, context.fonts.bold, white);
   drawCenteredText(page, unitPriceLabel, metrics.x + metrics.descriptionWidth + metrics.quantityWidth + metrics.priceWidth / 2, headerY + px(20), 8, context.fonts.bold, white);
@@ -335,7 +341,7 @@ function drawTableItem(page: PDFPage, context: PdfContext, item: PaginatedDocume
   drawTableCell(page, metrics.x + metrics.descriptionWidth, itemY, metrics.quantityWidth, px(itemHeight));
   drawTableCell(page, metrics.x + metrics.descriptionWidth + metrics.quantityWidth, itemY, metrics.priceWidth, px(itemHeight));
   drawTableCell(page, metrics.x + metrics.descriptionWidth + metrics.quantityWidth + metrics.priceWidth, itemY, metrics.totalWidth, px(itemHeight));
-  drawWrapped(page, item.description || '-', descriptionX, yTop(top + 31), 8.5, context.fonts.bold, descriptionMaxWidth, 11, black);
+  drawWrapped(page, item.description || '-', descriptionX, yTop(top + 25), 8.5, context.fonts.bold, descriptionMaxWidth, 11, black);
   drawCenteredText(page, quantityValue, metrics.x + metrics.descriptionWidth + metrics.quantityWidth / 2, itemY + px(itemHeight / 2) - 4, 8, context.fonts.regular, black);
   drawRightFittedText(page, unitPriceValue, metrics.x + metrics.descriptionWidth + metrics.quantityWidth + metrics.priceWidth - px(14), itemY + px(itemHeight / 2) - 4, 8, 6, context.fonts.regular, black, metrics.priceWidth - px(24));
   drawRightFittedText(page, formatRupiah(lineTotal), metrics.x + metrics.width - px(14), itemY + px(itemHeight / 2) - 4, 8, 6, context.fonts.bold, black, metrics.totalWidth - px(24));
@@ -429,7 +435,7 @@ function drawSummarySection(page: PDFPage, context: PdfContext, top: number): vo
   const total = calculateTotal(context.document.items, context.document.tax);
   const left = px(documentLayout.left);
   const right = pageWidth - px(documentLayout.right);
-  const spelledBoxHeight = 96;
+  const spelledBoxHeight = 135;
   const summaryWidth = px(334);
   const summaryLabelWidth = px(142);
   const summaryValueWidth = summaryWidth - summaryLabelWidth;
@@ -439,7 +445,7 @@ function drawSummarySection(page: PDFPage, context: PdfContext, top: number): vo
   drawBox(page, left, yTop(summaryTop, spelledBoxHeight), px(300), px(spelledBoxHeight));
   const text = getDocumentText(context.document.language);
   drawText(page, text.amountInWords, left + px(22), yTop(summaryTop + 31), 8, context.fonts.bold, context.accent);
-  drawWrapped(page, terbilangRupiah(total, context.document.language), left + px(22), yTop(summaryTop + 77), 9, context.fonts.bold, px(248), 12, navy);
+  drawWrapped(page, terbilangRupiah(total, context.document.language), left + px(22), yTop(summaryTop + 77), 9, context.fonts.bold, px(248), 12, context.accent);
 
   const summaryRows = [
     ['Subtotal', formatRupiah(subtotal), white, context.fonts.regular, black, 8],
@@ -457,28 +463,28 @@ function drawSummarySection(page: PDFPage, context: PdfContext, top: number): vo
     drawRightFittedText(page, row[1], summaryX + summaryWidth - px(14), yTop(rowTop + 28), amountSize, 8, row[3], row[4], summaryValueWidth - px(24));
   });
 
-  const signTop = summaryTop + 135 + 48;
-  const bankHeight = 156;
+  const signTop = summaryTop + 135 + 24;
+  const bankHeight = 132;
   drawBox(page, left, yTop(signTop, bankHeight), px(306), px(bankHeight));
   drawText(page, text.bankAccount, left + px(22), yTop(signTop + 31), 8, context.fonts.bold, context.accent);
-  drawWrapped(page, `Bank: ${context.company.bankName || '-'}`, left + px(22), yTop(signTop + 70), 8, context.fonts.regular, px(260), 12, black);
-  drawWrapped(page, `${text.accountNumber}: ${context.company.bankAccountNumber || '-'}`, left + px(22), yTop(signTop + 104), 8, context.fonts.regular, px(260), 12, black);
-  drawWrapped(page, `${text.accountName}: ${context.company.bankAccountHolder || '-'}`, left + px(22), yTop(signTop + 135), 8, context.fonts.regular, px(260), 12, black);
+  drawWrapped(page, `Bank: ${context.company.bankName || '-'}`, left + px(22), yTop(signTop + 60), 8, context.fonts.regular, px(260), 12, black);
+  drawWrapped(page, `${text.accountNumber}: ${context.company.bankAccountNumber || '-'}`, left + px(22), yTop(signTop + 86), 8, context.fonts.regular, px(260), 12, black);
+  drawWrapped(page, `${text.accountName}: ${context.company.bankAccountHolder || '-'}`, left + px(22), yTop(signTop + 112), 8, context.fonts.regular, px(260), 12, black);
 
   const signatureX = right - px(306);
-  drawCenteredText(page, `${context.company.city || '-'}, ${formatDocumentDate(context.document.issueDate, context.document.language)}`, signatureX + px(153), yTop(signTop + 54), 8, context.fonts.regular, gray);
+  drawCenteredText(page, `${context.company.city || '-'}, ${formatDocumentDate(context.document.issueDate, context.document.language)}`, signatureX + px(153), yTop(signTop + 30), 8, context.fonts.regular, gray);
 
   if (context.signatureImage) {
     const signatureSize = context.signatureImage.scaleToFit(px(160), px(60));
-    page.drawImage(context.signatureImage, { x: signatureX + px(73), y: yTop(signTop + 118, signatureSize.height / scale), width: signatureSize.width, height: signatureSize.height });
+    page.drawImage(context.signatureImage, { x: signatureX + px(153) - signatureSize.width / 2, y: yTop(signTop + 98), width: signatureSize.width, height: signatureSize.height });
   }
 
-  drawCenteredText(page, context.company.signerName || '-', signatureX + px(153), yTop(signTop + 135), 9, context.fonts.bold, black);
+  drawCenteredText(page, context.company.signerName || '-', signatureX + px(153), yTop(signTop + 111), 9, context.fonts.bold, black);
 
   const signerRole = context.document.language === 'en' ? context.company.signerRoleEn || context.company.signerRole : context.company.signerRole;
 
   if (signerRole) {
-    drawCenteredText(page, signerRole, signatureX + px(153), yTop(signTop + 151), 8, context.fonts.regular, gray);
+    drawCenteredText(page, signerRole, signatureX + px(153), yTop(signTop + 127), 8, context.fonts.regular, gray);
   }
 
   const noteTop = signTop + bankHeight + 20;
@@ -533,6 +539,13 @@ function drawDocumentPage(context: PdfContext, printPage: DocumentPrintPage, pag
 
 export async function exportDocumentPdf(document: DocumentDraft, company: CompanySettings): Promise<string> {
   const pdf = await PDFDocument.create();
+
+  if (document.template === 'modern') {
+    await drawModernInvoice(pdf, document, company);
+
+    return savePdf(pdf, document);
+  }
+
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const accent = pdfColor(documentAccentColor(company, document.documentType));
@@ -563,11 +576,14 @@ export async function exportDocumentPdf(document: DocumentDraft, company: Compan
     drawFooter(page, context, pageIndex);
   });
 
+  return savePdf(pdf, document);
+}
+
+async function savePdf(pdf: PDFDocument, document: DocumentDraft): Promise<string> {
   const pdfBytes = await pdf.save();
-  const result = await invoke<string>('save_document_pdf', {
-    defaultFileName: safeFileName(document.documentNumber),
+
+  return invoke<string>('save_document_pdf', {
+    defaultFileName: safeFileName(document),
     bytes: Array.from(pdfBytes)
   });
-
-  return result;
 }

@@ -1,4 +1,4 @@
-export type PaymentMethod = 'Bank Transfer' | 'Tunai' | 'QRIS' | 'E-Wallet';
+export type PaymentMethod = 'Bank Transfer' | 'PayPal' | 'Tunai' | 'QRIS' | 'E-Wallet';
 
 export type DocumentType = 'offer' | 'invoice' | 'receipt';
 
@@ -6,7 +6,13 @@ export type DocumentStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
 
 export type DocumentLanguage = 'id' | 'en';
 
-export type DocumentItemUnit = 'qty' | 'mandays';
+export type DocumentItemUnit = 'qty' | 'mandays' | 'hrs';
+
+export type RepeatInterval = '' | 'weekly' | 'monthly';
+
+export type DocumentTemplate = 'classic' | 'modern';
+
+export type Currency = 'IDR' | 'AUD' | 'USD';
 
 export type CompanySettings = {
   appLanguage: DocumentLanguage;
@@ -21,6 +27,13 @@ export type CompanySettings = {
   bankName: string;
   bankAccountNumber: string;
   bankAccountHolder: string;
+  bankSwiftCode: string;
+  bankCountry: string;
+  paypalAccount: string;
+  paypalLink: string;
+  displayName: string;
+  serviceLine: string;
+  serviceLineEn: string;
   signerName: string;
   signerRole: string;
   signerRoleEn: string;
@@ -66,6 +79,14 @@ export type DocumentItem = {
 export type DocumentDraft = {
   documentType: DocumentType;
   language: DocumentLanguage;
+  template: DocumentTemplate;
+  currency: Currency;
+  projectCode: string;
+  projectName: string;
+  sourceId: string;
+  sourceNumber: string;
+  repeat: RepeatInterval;
+  seriesId: string;
   documentNumber: string;
   issueDate: string;
   dueDate: string;
@@ -102,7 +123,7 @@ export type ToastMessage = {
   type: 'success' | 'error' | 'info';
 };
 
-export type InvoiceDraft = Omit<DocumentDraft, 'documentType' | 'documentNumber' | 'language' | 'clientId'> & {
+export type InvoiceDraft = Omit<DocumentDraft, 'documentType' | 'documentNumber' | 'language' | 'clientId' | 'template' | 'currency' | 'projectCode' | 'projectName' | 'sourceId' | 'sourceNumber' | 'repeat' | 'seriesId'> & {
   invoiceNumber: string;
 };
 

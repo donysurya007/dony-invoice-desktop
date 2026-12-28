@@ -52,7 +52,9 @@ export const documentLayout = {
   nextContentTop: 148,
   tableHeaderHeight: 49,
   tableBottom: 930,
-  tableRowBaseHeight: 62,
+  // The closing block may run lower than table rows, down to just above the footer.
+  summaryBottom: 990,
+  tableRowBaseHeight: 42,
   tableDescriptionChars: 46,
   tableDescriptionLineHeight: 15,
   tableScopeGap: 30,
@@ -65,7 +67,7 @@ export const documentLayout = {
   scopeLineHeight: 15,
   scopeHeadingLineHeight: 18,
   scopeChars: 92,
-  summaryGap: 34,
+  summaryGap: 24,
   summaryOnlyTop: 164,
   noteBoxChars: 96
 };
@@ -170,7 +172,7 @@ function tableRowHeight(item: DocumentItem): number {
 
   return Math.max(
     documentLayout.tableRowBaseHeight,
-    34 + descriptionLines * documentLayout.tableDescriptionLineHeight
+    22 + descriptionLines * documentLayout.tableDescriptionLineHeight
   );
 }
 
@@ -186,7 +188,7 @@ export function estimateSummaryHeight(document: DocumentDraft, noteText: string)
   const lowerHeight = Math.max(spelledHeight, 135);
   const noteHeight = estimateNoteHeight(noteText);
 
-  return lowerHeight + 40 + 156 + 20 + noteHeight + 32;
+  return lowerHeight + 24 + 132 + 20 + noteHeight + 20;
 }
 
 function createPage(index: number): DocumentPrintPage {
@@ -364,7 +366,7 @@ export function paginateDocument(document: DocumentDraft, noteText: string): Doc
   const contentEnd = getPageContentEndTop(currentPage);
   const summaryTop = contentEnd + documentLayout.summaryGap;
 
-  if (summaryTop + summaryHeight <= documentLayout.tableBottom) {
+  if (summaryTop + summaryHeight <= documentLayout.summaryBottom) {
     currentPage.showSummary = true;
     pages.push(currentPage);
     return pages;

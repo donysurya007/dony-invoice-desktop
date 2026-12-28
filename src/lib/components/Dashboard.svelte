@@ -1,88 +1,109 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import AppButton from './AppButton.svelte';
-  import AppCard from './AppCard.svelte';
-  import { getAppDocumentLabel } from '$lib/i18n';
-  import type { DashboardSummary, DocumentLanguage, DocumentRecord, DocumentType } from '$lib/types';
-  import { formatCurrency, formatDocumentDate } from '$lib/utils/format';
+  import DocumentTable from './DocumentTable.svelte';
+  import type { DocumentLanguage, DocumentRecord, DocumentType } from '$lib/types';
+  import { formatCurrency, formatDocumentDate, formatTotals, toDateInputValue } from '$lib/utils/format';
+  import { getRecurringSeries, type RecurringSeries } from '$lib/utils/recurring';
 
-  export let summary: DashboardSummary[] = [];
   export let documents: DocumentRecord[] = [];
   export let language: DocumentLanguage = 'id';
 
-  const dispatch = createEventDispatcher<{
-    create: DocumentType;
-    openHistory: void;
-    select: DocumentRecord;
-  }>();
+  const dispatch = createEventDispatcher<{ create: DocumentType; repeat: RecurringSeries; stop: RecurringSeries }>();
+
+  const today = toDateInputValue(new Date());
 
   $: isEnglish = language === 'en';
-  $: totalDocuments = summary.reduce((total, item) => total + item.count, 0);
-  $: totalValue = summary.reduce((total, item) => total + item.total, 0);
-  $: recentDocuments = documents.slice(0, 6);
-
-  function createDocument(documentType: DocumentType): void {
-    dispatch('create', documentType);
-  }
-
-  function openHistory(): void {
-    dispatch('openHistory');
-  }
-
-  function selectDocument(document: DocumentRecord): void {
-    dispatch('select', document);
-  }
+  $: invoices = documents.filter((document) => document.documentType === 'invoice');
+  $: unpaid = invoices.filter((document) => document.status === 'draft');
+  $: paid = invoices.filter((document) => document.status === 'paid');
+  $: recurring = getRecurringSeries(documents);
+  $: recent = [...documents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
 </script>
 
-<AppCard title="Dashboard" description={isEnglish ? 'Overview of saved quotations, invoices, and receipts.' : 'Ringkasan penawaran, invoice, dan kwitansi yang tersimpan.'}>
-  <div class="dashboard-hero professional-dashboard-hero">
-    <div>
-      <span>{isEnglish ? 'Total Documents' : 'Total Dokumen'}</span>
-      <strong>{totalDocuments}</strong>
-    </div>
-    <div>
-      <span>{isEnglish ? 'Total Value' : 'Total Nominal'}</span>
-      <strong>{formatCurrency(totalValue)}</strong>
+<div class="page">
+  <div class="page-head">
+    <h1>{isEnglish ? 'Home' : 'Beranda'}</h1>
+    <div class="button-row">
+      <AppButton variant="ghost" on:click={() => dispatch('create', 'offer')}>{isEnglish ? 'New quotation' : 'Buat penawaran'}</AppButton>
+      <AppButton on:click={() => dispatch('create', 'invoice')}>{isEnglish ? 'New invoice' : 'Buat invoice'}</AppButton>
     </div>
   </div>
 
-  <div class="dashboard-grid">
-    {#each summary as item (item.documentType)}
-      <article class="dashboard-card professional-dashboard-card">
-        <div>
-          <span>{getAppDocumentLabel(item.documentType, language)}</span>
-          <strong>{item.count}</strong>
-          <small>{formatCurrency(item.total)}</small>
-        </div>
-        <AppButton variant="secondary" on:click={() => createDocument(item.documentType)}>{isEnglish ? 'Create' : 'Buat'} {getAppDocumentLabel(item.documentType, language)}</AppButton>
-      </article>
-    {/each}
+  <div class="stats">
+    <div>
+      <span>{isEnglish ? 'Waiting for payment' : 'Belum dibayar'} ({unpaid.length})</span>
+      <strong>{formatTotals(unpaid)}</strong>
+    </div>
+    <div>
+      <span>{isEnglish ? 'Paid' : 'Sudah lunas'} ({paid.length})</span>
+      <strong>{formatTotals(paid)}</strong>
+    </div>
   </div>
 
-  <div class="dashboard-section">
-    <div class="items-header compact">
-      <div>
-        <h3>{isEnglish ? 'Recent Documents' : 'Dokumen Terbaru'}</h3>
-        <p>{isEnglish ? 'Latest quotation, invoice, and receipt activity.' : 'Aktivitas terbaru dari penawaran, invoice, dan kwitansi.'}</p>
+  {#if recurring.length > 0}
+    <section class="panel">
+      <div class="panel-head">
+        <h2>{isEnglish ? 'Recurring invoices' : 'Tagihan berulang'}</h2>
       </div>
-      <AppButton variant="ghost" on:click={openHistory}>{isEnglish ? 'View History' : 'Lihat Riwayat'}</AppButton>
-    </div>
+      <table class="doc-table">
+        <thead>
+          <tr>
+            <th>{isEnglish ? 'Client' : 'Klien'}</th>
+            <th>{isEnglish ? 'Repeats' : 'Periode'}</th>
+            <th>{isEnglish ? 'Next invoice' : 'Tagihan berikutnya'}</th>
+            <th class="amount">{isEnglish ? 'Amount' : 'Nominal'}</th>
+            <th class="actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each recurring as series (series.seriesId)}
+            <tr>
+              <td>
+                {series.latest.customerName}
+                <span class="cell-sub">{series.latest.items[0]?.description || ''}</span>
+              </td>
+              <td>{series.latest.repeat === 'weekly' ? (isEnglish ? 'Weekly' : 'Mingguan') : isEnglish ? 'Monthly' : 'Bulanan'}</td>
+              <td>
+                {formatDocumentDate(series.nextDate, language)}
+                {#if series.nextDate <= today}
+                  <span class="cell-sub text-danger">{isEnglish ? 'Due now' : 'Sudah waktunya ditagih'}</span>
+                {/if}
+              </td>
+              <td class="amount">{formatCurrency(series.latest.total, series.latest.currency)}</td>
+              <td class="actions">
+                <div class="button-row">
+                  <AppButton variant="secondary" on:click={() => dispatch('repeat', series)}>{isEnglish ? 'Create invoice' : 'Buat invoice'}</AppButton>
+                  <AppButton variant="ghost" on:click={() => dispatch('stop', series)}>{isEnglish ? 'Stop' : 'Hentikan'}</AppButton>
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
 
-    {#if recentDocuments.length === 0}
-      <div class="empty-state small">
-        <strong>{isEnglish ? 'No documents yet' : 'Belum ada dokumen'}</strong>
-        <p>{isEnglish ? 'Saved documents will appear on the dashboard.' : 'Dokumen yang disimpan akan tampil di dashboard.'}</p>
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{isEnglish ? 'Unpaid invoices' : 'Invoice yang belum dibayar'}</h2>
+    </div>
+    {#if unpaid.length === 0}
+      <div class="empty-state">
+        <strong>{isEnglish ? 'Nothing to collect' : 'Tidak ada tagihan tertunda'}</strong>
+        <p>{isEnglish ? 'A client asked for an invoice? Create it directly, no quotation needed.' : 'Klien minta invoice? Buat langsung, tanpa penawaran.'}</p>
       </div>
     {:else}
-      <div class="history-list compact">
-        {#each recentDocuments as document (document.id)}
-          <button class="recent-item" type="button" on:click={() => selectDocument(document)}>
-            <span>{getAppDocumentLabel(document.documentType, language)}</span>
-            <strong>{document.documentNumber}</strong>
-            <small>{document.customerName || '-'} · {formatDocumentDate(document.issueDate, language)} · {formatCurrency(document.total)}</small>
-          </button>
-        {/each}
-      </div>
+      <DocumentTable rows={unpaid} {documents} {language} on:open on:paid on:next />
     {/if}
-  </div>
-</AppCard>
+  </section>
+
+  {#if recent.length > 0}
+    <section class="panel">
+      <div class="panel-head">
+        <h2>{isEnglish ? 'Recently changed' : 'Terakhir diubah'}</h2>
+      </div>
+      <DocumentTable rows={recent} {documents} {language} on:open on:paid on:next />
+    </section>
+  {/if}
+</div>

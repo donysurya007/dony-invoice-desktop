@@ -45,6 +45,14 @@ type DocumentRow = {
   document_type: DocumentType;
   document_number: string;
   language?: DocumentLanguage | null;
+  template?: string | null;
+  currency?: string | null;
+  project_code?: string | null;
+  project_name?: string | null;
+  source_id?: string | null;
+  source_number?: string | null;
+  repeat_every?: string | null;
+  series_id?: string | null;
   issue_date: string;
   due_date: string;
   payment_method: PaymentMethod;
@@ -101,7 +109,7 @@ function parseItems(value: string): DocumentItem[] {
       description: item.description || '',
       note: item.note || '',
       quantity: Number(item.quantity) || 0,
-      unit: item.unit === 'mandays' ? 'mandays' : 'qty',
+      unit: item.unit === 'mandays' || item.unit === 'hrs' ? item.unit : 'qty',
       unitPrice: Number(item.unitPrice) || 0
     }));
   } catch {
@@ -114,6 +122,14 @@ function mapDocument(row: DocumentRow): DocumentRecord {
     id: row.id,
     documentType: row.document_type,
     language: row.language === 'en' ? 'en' : 'id',
+    template: row.template === 'modern' ? 'modern' : 'classic',
+    currency: row.currency === 'AUD' || row.currency === 'USD' ? row.currency : 'IDR',
+    projectCode: row.project_code || '',
+    projectName: row.project_name || '',
+    sourceId: row.source_id || '',
+    sourceNumber: row.source_number || '',
+    repeat: row.repeat_every === 'weekly' || row.repeat_every === 'monthly' ? row.repeat_every : '',
+    seriesId: row.series_id || '',
     documentNumber: row.document_number,
     issueDate: row.issue_date,
     dueDate: row.due_date,
@@ -174,6 +190,14 @@ async function ensureDocumentColumns(db: Database): Promise<void> {
 
   if (!names.has('customer_email')) {
     await db.execute("ALTER TABLE documents ADD COLUMN customer_email TEXT NOT NULL DEFAULT ''");
+  }
+
+  const templateColumns = { template: 'classic', currency: 'IDR', project_code: '', project_name: '', source_id: '', source_number: '', repeat_every: '', series_id: '' };
+
+  for (const [column, fallback] of Object.entries(templateColumns)) {
+    if (!names.has(column)) {
+      await db.execute(`ALTER TABLE documents ADD COLUMN ${column} TEXT NOT NULL DEFAULT '${fallback}'`);
+    }
   }
 
   await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_client_id ON documents(client_id)');
@@ -509,6 +533,20 @@ export async function getNextDocumentNumber(documentType: DocumentType): Promise
   return `${prefix}-${String(lastNumber + 1).padStart(3, '0')}-DI-${year}`;
 }
 
+// Format {INV|PNW|KWT}-{KODE}-{YYYYMMDD}-{urut}, urutan diulang per kode dan tanggal terbit.
+export async function getNextProjectNumber(documentType: DocumentType, projectCode: string, issueDate: string): Promise<string> {
+  const db = await connect();
+  const prefix = `${documentConfigs[documentType].numberPrefix}-${projectCode}-${issueDate.replace(/-/g, '')}-`;
+  const rows = await db.select<DocumentNumberRow[]>('SELECT document_number FROM documents WHERE document_type = ?', [documentType]);
+  const lastNumber = rows.reduce((max, row) => {
+    if (!row.document_number.startsWith(prefix)) return max;
+
+    return Math.max(max, Number(row.document_number.slice(prefix.length)) || 0);
+  }, 0);
+
+  return `${prefix}${String(lastNumber + 1).padStart(3, '0')}`;
+}
+
 export async function loadDocuments(documentType?: DocumentType): Promise<DocumentRecord[]> {
   const db = await connect();
 
@@ -564,8 +602,8 @@ export async function upsertDocument(id: string | null, draft: DocumentDraft, st
     await db.execute(
       `INSERT INTO documents(
         id, document_type, document_number, language, issue_date, due_date, payment_method, client_id, customer_name, customer_company, customer_address, customer_phone, customer_email, customer_detail, service_note,
-        tax, subtotal, total, status, items_json, created_at, updated_at
-      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        tax, subtotal, total, status, items_json, created_at, updated_at, template, currency, project_code, project_name, source_id, source_number, repeat_every, series_id
+      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         documentId,
         draft.documentType,
@@ -587,14 +625,22 @@ export async function upsertDocument(id: string | null, draft: DocumentDraft, st
         status,
         JSON.stringify(draft.items),
         now,
-        now
+        now,
+        draft.template,
+        draft.currency,
+        draft.projectCode,
+        draft.projectName,
+        draft.sourceId,
+        draft.sourceNumber,
+        draft.repeat,
+        draft.seriesId
       ]
     );
   } else {
     await db.execute(
       `UPDATE documents SET
         document_type = ?, document_number = ?, language = ?, issue_date = ?, due_date = ?, payment_method = ?, client_id = ?, customer_name = ?, customer_company = ?, customer_address = ?, customer_phone = ?, customer_email = ?, customer_detail = '',
-        service_note = ?, tax = ?, subtotal = ?, total = ?, status = ?, items_json = ?, updated_at = ?
+        service_note = ?, tax = ?, subtotal = ?, total = ?, status = ?, items_json = ?, updated_at = ?, template = ?, currency = ?, project_code = ?, project_name = ?, source_id = ?, source_number = ?, repeat_every = ?, series_id = ?
       WHERE id = ?`,
       [
         draft.documentType,
@@ -616,6 +662,14 @@ export async function upsertDocument(id: string | null, draft: DocumentDraft, st
         status,
         JSON.stringify(draft.items),
         now,
+        draft.template,
+        draft.currency,
+        draft.projectCode,
+        draft.projectName,
+        draft.sourceId,
+        draft.sourceNumber,
+        draft.repeat,
+        draft.seriesId,
         documentId
       ]
     );

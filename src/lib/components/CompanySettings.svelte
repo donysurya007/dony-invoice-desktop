@@ -209,6 +209,41 @@
           <span>{isEnglish ? 'Signer Name' : 'Nama Penandatangan'}</span>
           <input bind:value={settings.signerName} />
         </label>
+
+        <label>
+          <span>SWIFT / BIC</span>
+          <input bind:value={settings.bankSwiftCode} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'Bank Country' : 'Negara Bank'}</span>
+          <input bind:value={settings.bankCountry} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'PayPal Account' : 'Akun PayPal'}</span>
+          <input bind:value={settings.paypalAccount} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'PayPal Link' : 'Link PayPal'}</span>
+          <input type="url" bind:value={settings.paypalLink} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'Name on Professional template' : 'Nama pada template Profesional'}</span>
+          <input bind:value={settings.displayName} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'Service line (ID)' : 'Bidang layanan (ID)'}</span>
+          <input bind:value={settings.serviceLine} />
+        </label>
+
+        <label>
+          <span>{isEnglish ? 'Service line (EN)' : 'Bidang layanan (EN)'}</span>
+          <input bind:value={settings.serviceLineEn} />
+        </label>
       </div>
     </section>
 
